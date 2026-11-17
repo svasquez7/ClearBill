@@ -1,0 +1,60 @@
+@using System.Globalization
+@implements IDisposable
+
+@if (Message is not null)
+{
+    <div class="working working-@Where" role="status" aria-live="polite">
+        <div class="spinner" aria-hidden="true"></div>
+        <div class="working-body">
+            <div class="working-head">
+                <span class="working-where">@(Where == "cloud" ? "☁ Cloud · redacted text only" : "🔒 On this device · Gemini Nano")</span>
+                <span class="elapsed">@elapsed s</span>
+            </div>
+            <div class="working-msg">@Message</div>
+            <div class="bar @(Fraction is null ? "indeterminate" : "")">
+                <div class="bar-fill" style="@BarStyle"></div>
+            </div>
+            @if (Hint is not null && elapsed >= HintAfterSeconds)
+            {
+                <div class="working-hint">@Hint</div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    /// <summary>Null = idle (indicator hidden).</summary>
+    [Parameter] public string? Message { get; set; }
+    /// <summary>0..1 for a determinate bar, null for an indeterminate one.</summary>
+    [Parameter] public double? Fraction { get; set; }
+    /// <summary>"device" or "cloud".</summary>
+    [Parameter] public string Where { get; set; } = "device";
+    [Parameter] public string? Hint { get; set; }
+    [Parameter] public int HintAfterSeconds { get; set; } = 8;
+
+    private int elapsed;
+    private Timer? timer;
+    private bool wasActive;
+
+    protected override void OnParametersSet()
+    {
+        var active = Message is not null;
+        if (active && !wasActive)
+        {
+            elapsed = 0;
+            timer = new Timer(_ => { elapsed++; InvokeAsync(StateHasChanged); }, null, 1000, 1000);
+        }
+        else if (!active && wasActive)
+        {
+            timer?.Dispose();
+            timer = null;
+        }
+        wasActive = active;
+    }
+
+    private string BarStyle => Fraction is double f
+        ? string.Create(CultureInfo.InvariantCulture, $"width:{Math.Clamp(f, 0, 1) * 100:0.#}%")
+        : "";
+
+    public void Dispose() => timer?.Dispose();
+}

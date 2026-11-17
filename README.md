@@ -66,7 +66,10 @@ separately, and a balance $790 higher than the EOB's patient responsibility.
 - On-device redaction needs desktop Chrome with Gemini Nano. Elsewhere ClearBill offers **pattern-only** redaction with
   explicit consent, which catches labeled names, IDs, phones, emails, dates of birth and street addresses but is less thorough.
 - Street-address patterns also hide the provider's public address. Use **Keep visible** on the review screen.
-- PDFs aren't read on-device yet: paste the text or use a photo/screenshot (JPEG/PNG).
+- PDFs are parsed locally with pdf.js (loaded from a CDN; the file itself is never uploaded), keeping the bill's column
+  layout. Scanned PDFs are rendered to images and read by Gemini Nano (first 4 pages).
+- Text pasted from a PDF often loses its line breaks. **Tidy layout** restores them with formatting rules, then lets
+  Gemini Nano refine the layout on-device. Its output is accepted only if every word and number is unchanged.
 - ClearBill is not legal or medical advice.
 
 ## License

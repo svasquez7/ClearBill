@@ -2,6 +2,7 @@
 @inject HybridAiClient Ai
 @inject RedactionService Redactor
 @inject BillAnalysisService Analyzer
+@inject BillFormatter Formatter
 @inject HttpClient Http
 
 <PageTitle>ClearBill: decode and dispute medical bills privately</PageTitle>
@@ -16,17 +17,15 @@
         {
             case "available": <span>Gemini Nano is ready. Personal details are found and removed in this browser.</span> break;
             case "downloadable": <span>Gemini Nano can be downloaded to this browser (one time, a few minutes).</span> break;
-            case "downloading": <span>Gemini Nano is downloading… @(downloadPct is null ? "" : $"{downloadPct:P0}")</span> break;
+            case "downloading": <span>Gemini Nano is downloading to this browser…</span> break;
             case "checking": <span>Checking…</span> break;
-            case "unsupported": <span>Not available. Use desktop Chrome 139+ with on-device AI enabled (see Help).</span> break;
+            case "unsupported": <span>Not available. Use desktop Chrome 139+ with on-device AI enabled (see README).</span> break;
             default: <span>Not available (@availability).</span> break;
         }
     </div>
     @if (availability is "downloadable" or "downloading")
     {
-        <button class="btn btn-secondary" @onclick="PrepareModel" disabled="@preparing">
-            @(preparing ? "Preparing…" : "Prepare on-device model")
-        </button>
+        <button class="btn btn-secondary" @onclick="PrepareModel" disabled="@busy">Prepare on-device model</button>
     }
 </section>
 
@@ -36,6 +35,8 @@
     <li class="@(step == Step.Results ? "active" : "")">3 · Findings &amp; letter</li>
 </ol>
 
+<WorkingIndicator Message="@workMessage" Fraction="@workFraction" Where="@workWhere" Hint="@workHint" />
+
 @if (error is not null)
 {
     <div class="alert alert-error">
@@ -43,10 +44,10 @@
         @if (offerPatternOnly)
         {
             <p>
-                You can continue with <strong>pattern-only redaction</strong> (labeled IDs, phone numbers, emails, dates of birth,
-                street addresses). It's less thorough than the on-device model, so check the next screen carefully.
+                You can continue with <strong>pattern-only redaction</strong> (labeled names and IDs, phone numbers, emails,
+                dates of birth, street addresses). It's less thorough than the on-device model, so check the next screen carefully.
             </p>
-            <button class="btn btn-secondary" @onclick="() => Redact(useModel: false)">Continue with pattern-only redaction</button>
+            <button class="btn btn-secondary" @onclick="() => Redact(useModel: false)" disabled="@busy">Continue with pattern-only redaction</button>
         }
     </div>
 }
@@ -59,30 +60,37 @@
             <h2>Your bill</h2>
             <div class="samples">
                 Try a sample:
-                <button class="link" @onclick='() => LoadSample("er-visit")'>ER visit + EOB</button>
-                <button class="link" @onclick='() => LoadSample("mri-selfpay")'>Self-pay MRI</button>
+                <button class="link" @onclick='() => LoadSample("er-visit")' disabled="@busy">ER visit + EOB</button>
+                <button class="link" @onclick='() => LoadSample("mri-selfpay")' disabled="@busy">Self-pay MRI</button>
             </div>
         </div>
-        <p class="hint">Paste the text of your statement, or add a photo (JPEG/PNG). Photos are read by the on-device model.</p>
-        <textarea class="doc" rows="14" @bind="billText" placeholder="Paste your itemized bill here…"></textarea>
-
+        <p class="hint">Add a PDF or photo of your statement, or paste its text. Files are read in this browser and never uploaded.</p>
+        <textarea class="doc" rows="16" @bind="billText" @bind:event="oninput" placeholder="Paste your itemized bill here…" disabled="@busy"></textarea>
+        @TidyPrompt(Doc.Bill, billText)
         <div class="upload">
-            <label class="btn btn-secondary">
-                📷 Read a photo on this device
-                <InputFile OnChange="ReadPhoto" accept="image/png,image/jpeg" class="hidden-input" />
+            <label class="btn btn-secondary @(busy ? "disabled" : "")">
+                📄 Add PDF or photo
+                <InputFile OnChange="e => OpenFile(e, Doc.Bill)" accept="application/pdf,image/png,image/jpeg" class="hidden-input" disabled="@busy" />
             </label>
-            @if (photoSource is not null) { <SourceBadge Source="@photoSource" /> }
+            @if (billSource is not null) { <SourceBadge Source="@billSource" Label="Read locally (PDF text)" /> }
         </div>
 
         <h2>Explanation of Benefits <span class="optional">(optional)</span></h2>
         <p class="hint">The EOB from your insurer says what you actually owe. With it, ClearBill can spot overbilling.</p>
-        <textarea class="doc" rows="10" @bind="eobText" placeholder="Paste your EOB here…"></textarea>
+        <textarea class="doc" rows="12" @bind="eobText" @bind:event="oninput" placeholder="Paste your EOB here…" disabled="@busy"></textarea>
+        @TidyPrompt(Doc.Eob, eobText)
+        <div class="upload">
+            <label class="btn btn-secondary @(busy ? "disabled" : "")">
+                📄 Add PDF or photo
+                <InputFile OnChange="e => OpenFile(e, Doc.Eob)" accept="application/pdf,image/png,image/jpeg" class="hidden-input" disabled="@busy" />
+            </label>
+            @if (eobSource is not null) { <SourceBadge Source="@eobSource" Label="Read locally (PDF text)" /> }
+        </div>
 
         <div class="actions">
             <button class="btn btn-primary" @onclick="() => Redact(useModel: true)" disabled="@(busy || string.IsNullOrWhiteSpace(billText))">
                 🔒 Remove my personal details on this device
             </button>
-            @if (busy) { <span class="status">@statusText</span> }
         </div>
     </section>
 }
@@ -162,9 +170,8 @@
         </div>
 
         <div class="actions">
-            <button class="btn btn-ghost" @onclick="StartOver">← Edit bill</button>
+            <button class="btn btn-ghost" @onclick="StartOver" disabled="@busy">← Edit bill</button>
             <button class="btn btn-primary" @onclick="Analyze" disabled="@busy">☁ Send redacted text for review</button>
-            @if (busy) { <span class="status">@statusText</span> }
         </div>
     </section>
 }
@@ -223,7 +230,6 @@
         {
             <p class="hint">Drafted in the cloud from redacted text, then your details are filled back in on this device.</p>
             <button class="btn btn-primary" @onclick="DraftLetter" disabled="@busy">✉ Draft my dispute letter</button>
-            @if (busy) { <span class="status">@statusText</span> }
         }
         else
         {
@@ -231,24 +237,35 @@
             <textarea class="doc letter" rows="22" @bind="letter"></textarea>
         }
         <div class="actions">
-            <button class="btn btn-ghost" @onclick="StartOver">Start a new bill</button>
+            <button class="btn btn-ghost" @onclick="StartOver" disabled="@busy">Start a new bill</button>
         </div>
     </section>
 }
 
 @code {
     private enum Step { Input, Review, Results }
+    private enum Doc { Bill, Eob }
 
     private Step step = Step.Input;
     private string availability = "checking";
-    private double? downloadPct;
-    private bool preparing, busy, offerPatternOnly;
-    private string? statusText, error, photoSource;
+    private bool offerPatternOnly;
+    private string? error, billSource, eobSource;
+
+    // Working indicator state (null message = idle)
+    private string? workMessage, workHint;
+    private double? workFraction;
+    private string workWhere = "device";
+    private bool busy => workMessage is not null;
 
     private string billText = "", eobText = "", extraTerm = "";
+    private string? tidyNote;
+    private Doc? tidyNoteFor;
     private RedactionResult? redaction;
     private BillAnalysis? analysis;
     private string? analysisJson, analysisSource, letter, letterSource;
+
+    private bool OnDeviceReady => availability == "available";
+    private const string FirstRunHint = "The first on-device run can take a few minutes while Chrome finishes setting up Gemini Nano.";
 
     private string StatusClass => availability switch
     {
@@ -256,6 +273,41 @@
         "downloadable" or "downloading" or "checking" => "pending",
         _ => "bad",
     };
+
+    // ------------------------------------------------------------ working indicator helpers
+
+    private void StartWork(string message, string where, double? fraction = null, string? hint = null)
+    {
+        workMessage = message; workWhere = where; workFraction = fraction; workHint = hint;
+        error = null;
+    }
+
+    private void Report(string message, double? fraction)
+    {
+        workMessage = message; workFraction = fraction;
+        StateHasChanged();
+    }
+
+    private void EndWork() { workMessage = null; workHint = null; workFraction = null; }
+
+    // ------------------------------------------------------------ tidy prompt (rendered under each textarea)
+
+    private RenderFragment TidyPrompt(Doc doc, string text) => __builder =>
+    {
+        if (tidyNoteFor == doc && tidyNote is not null)
+        {
+            <div class="tidy tidy-done">@tidyNote</div>
+        }
+        else if (BillFormatter.LooksUnformatted(text))
+        {
+            <div class="tidy">
+                <span>This looks like text copied from a PDF with the line breaks lost.</span>
+                <button class="btn btn-secondary btn-small" @onclick="() => Tidy(doc)" disabled="@busy">✨ Tidy layout</button>
+            </div>
+        }
+    };
+
+    // ------------------------------------------------------------ lifecycle
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -266,13 +318,13 @@
 
     private async Task PrepareModel()
     {
-        preparing = true;
+        StartWork("Downloading Gemini Nano to this browser…", "device", 0, "This happens once. It can take several minutes depending on your connection.");
         availability = "downloading";
         try
         {
             availability = await Ai.PrepareOnDeviceAsync(fraction =>
             {
-                downloadPct = fraction;
+                workFraction = fraction;
                 _ = InvokeAsync(StateHasChanged);
             });
         }
@@ -282,7 +334,7 @@
         }
         finally
         {
-            preparing = false;
+            EndWork();
         }
     }
 
@@ -292,43 +344,116 @@
         var hasEob = name == "er-visit";
         billText = await Http.GetStringAsync($"samples/{name}-bill.txt");
         eobText = hasEob ? await Http.GetStringAsync($"samples/{name}-eob.txt") : "";
+        billSource = eobSource = null;
+        tidyNote = null;
     }
 
-    private async Task ReadPhoto(InputFileChangeEventArgs e)
+    // ------------------------------------------------------------ files: PDF (text or scanned) and photos
+
+    private async Task OpenFile(InputFileChangeEventArgs e, Doc doc)
     {
         var file = e.File;
-        if (file.ContentType is not ("image/jpeg" or "image/png"))
+        var isPdf = file.ContentType == "application/pdf" || file.Name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase);
+        if (!isPdf && file.ContentType is not ("image/jpeg" or "image/png"))
         {
-            error = "Please use a JPEG or PNG photo (the on-device model reads those formats).";
+            error = "Please use a PDF, JPEG or PNG file.";
             return;
         }
 
-        busy = true; error = null; statusText = "Reading the photo on this device…";
+        string base64;
+        await using (var stream = file.OpenReadStream(maxAllowedSize: 15 * 1024 * 1024))
+        using (var ms = new MemoryStream())
+        {
+            await stream.CopyToAsync(ms);
+            base64 = Convert.ToBase64String(ms.ToArray());
+        }
+
         try
         {
-            await using var stream = file.OpenReadStream(maxAllowedSize: 10 * 1024 * 1024);
-            using var ms = new MemoryStream();
-            await stream.CopyToAsync(ms);
-            var result = await Ai.TranscribeImageAsync(Convert.ToBase64String(ms.ToArray()), file.ContentType);
-            photoSource = result.Source;
-            billText = string.IsNullOrWhiteSpace(billText) ? result.Text : billText + "\n\n" + result.Text;
+            string text;
+            string? source;
+            if (isPdf)
+            {
+                StartWork($"Reading {file.Name} in this browser…", "device");
+                var pdf = await Ai.LoadPdfAsync(base64);
+                if (pdf.Text.Trim().Length >= 40)
+                {
+                    text = pdf.Text;
+                    source = null; // plain text extraction, no model involved
+                }
+                else
+                {
+                    // Scanned PDF: render pages and read them with the on-device model.
+                    var pages = Math.Min(pdf.PageCount, 4);
+                    var parts = new List<string>();
+                    source = "ON_DEVICE";
+                    for (var p = 1; p <= pages; p++)
+                    {
+                        Report($"Scanned PDF: reading page {p} of {pages} with Gemini Nano…", (double)(p - 1) / pages);
+                        workHint = FirstRunHint;
+                        var png = await Ai.RenderPdfPageAsync(p);
+                        var result = await Ai.TranscribeImageAsync(png, "image/png");
+                        parts.Add(result.Text.Trim());
+                    }
+                    text = string.Join("\n\n", parts);
+                }
+            }
+            else
+            {
+                StartWork("Reading the photo with Gemini Nano…", "device", hint: FirstRunHint);
+                var result = await Ai.TranscribeImageAsync(base64, file.ContentType);
+                text = result.Text;
+                source = result.Source;
+            }
+
+            if (doc == Doc.Bill) { billText = Append(billText, text); billSource = source ?? "local"; }
+            else { eobText = Append(eobText, text); eobSource = source ?? "local"; }
+            tidyNote = null;
         }
         catch (JSException ex)
         {
-            error = "Couldn't read the photo on this device, so it was not sent anywhere. " + ex.Message;
+            error = "Couldn't read that file on this device, so it was not sent anywhere. " + ex.Message;
         }
         finally
         {
-            busy = false;
+            EndWork();
         }
     }
 
-    private async Task Redact(bool useModel)
+    private static string Append(string existing, string addition) =>
+        string.IsNullOrWhiteSpace(existing) ? addition.Trim() : existing.TrimEnd() + "\n\n" + addition.Trim();
+
+    // ------------------------------------------------------------ tidy pasted text
+
+    private async Task Tidy(Doc doc)
     {
-        busy = true; error = null; offerPatternOnly = false;
+        var text = doc == Doc.Bill ? billText : eobText;
+        StartWork("Restoring line breaks…", "device", 0, FirstRunHint);
         try
         {
-            redaction = await Redactor.RedactAsync(billText, eobText, useModel, s => { statusText = s; StateHasChanged(); });
+            var result = await Formatter.TidyAsync(text, OnDeviceReady, Report);
+            if (doc == Doc.Bill) billText = result.Text; else eobText = result.Text;
+            tidyNoteFor = doc;
+            tidyNote = result.ModelChunks > 0
+                ? $"✓ Layout restored on this device (Gemini Nano refined {result.ModelChunks} of {result.TotalChunks} parts; every word and number was checked to be unchanged)."
+                : "✓ Layout restored with formatting rules on this device. Only line breaks and spacing changed.";
+        }
+        finally
+        {
+            EndWork();
+        }
+    }
+
+    // ------------------------------------------------------------ redact → analyze → letter
+
+    private async Task Redact(bool useModel)
+    {
+        offerPatternOnly = false;
+        StartWork(useModel ? "Finding personal details…" : "Running pattern checks…", "device", useModel ? 0 : null,
+            useModel ? FirstRunHint : null);
+        try
+        {
+            redaction = await Redactor.RedactAsync(billText, eobText, useModel, Report);
             step = Step.Review;
         }
         catch (OnDeviceUnavailableException ex)
@@ -338,7 +463,7 @@
         }
         finally
         {
-            busy = false;
+            EndWork();
         }
     }
 
@@ -357,7 +482,7 @@
     private async Task Analyze()
     {
         if (redaction is null) return;
-        busy = true; error = null; statusText = "Reviewing redacted bill in the cloud…";
+        StartWork("Reviewing the redacted bill line by line…", "cloud");
         try
         {
             var outcome = await Analyzer.AnalyzeAsync(redaction);
@@ -373,14 +498,14 @@
         }
         finally
         {
-            busy = false;
+            EndWork();
         }
     }
 
     private async Task DraftLetter()
     {
         if (redaction is null || analysisJson is null) return;
-        busy = true; error = null; statusText = "Drafting in the cloud…";
+        StartWork("Drafting your dispute letter…", "cloud");
         try
         {
             var result = await Analyzer.DraftLetterAsync(redaction, analysisJson);
@@ -393,7 +518,7 @@
         }
         finally
         {
-            busy = false;
+            EndWork();
         }
     }
 

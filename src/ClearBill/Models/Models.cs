@@ -8,6 +8,8 @@ public sealed record AiResult(string Text, string Source)
 
 public sealed record DetectedEntity(string Text, string Type);
 
+public sealed record PdfText(string Text, int PageCount);
+
 public enum DetectedBy { OnDeviceModel, Pattern, ModelAndPattern, User }
 
 /// <summary>One personal identifier that was replaced by a token.</summary>

@@ -107,3 +107,33 @@ td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-n
 
 #blazor-error-ui { background: var(--bad-bg); color: var(--bad); bottom: 0; display: none; left: 0; padding: .75rem 1.25rem; position: fixed; width: 100%; z-index: 1000; }
 #blazor-error-ui .dismiss { cursor: pointer; position: absolute; right: .75rem; top: .5rem; }
+
+/* ---------- working indicator ---------- */
+.working { display: flex; gap: 1rem; align-items: flex-start; padding: 1rem 1.25rem; border-radius: var(--radius); margin-bottom: 1rem; border: 1px solid var(--line); background: var(--surface); position: sticky; top: .5rem; z-index: 5; box-shadow: 0 4px 18px rgba(20, 40, 30, .08); }
+.working-device { border-color: #bfdcd2; background: linear-gradient(0deg, var(--surface), var(--device-bg)); }
+.working-cloud { border-color: #c7d8ea; background: linear-gradient(0deg, var(--surface), var(--cloud-bg)); }
+.working-body { flex: 1; min-width: 0; }
+.working-head { display: flex; justify-content: space-between; gap: 1rem; font-size: .8rem; font-weight: 600; }
+.working-device .working-where { color: var(--device); }
+.working-cloud .working-where { color: var(--cloud); }
+.elapsed { color: var(--muted); font-variant-numeric: tabular-nums; font-weight: 500; }
+.working-msg { margin: .2rem 0 .55rem; font-weight: 500; }
+.working-hint { margin-top: .5rem; font-size: .85rem; color: var(--muted); }
+
+.spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid rgba(0, 0, 0, .1); border-top-color: var(--device); animation: spin .8s linear infinite; flex-shrink: 0; margin-top: .15rem; }
+.working-cloud .spinner { border-top-color: var(--cloud); }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.bar { height: 6px; border-radius: 999px; background: rgba(0, 0, 0, .08); overflow: hidden; position: relative; }
+.bar-fill { height: 100%; border-radius: 999px; background: var(--device); transition: width .4s ease; }
+.working-cloud .bar-fill { background: var(--cloud); }
+.bar.indeterminate .bar-fill { position: absolute; width: 35%; animation: slide 1.3s ease-in-out infinite; }
+@keyframes slide { 0% { left: -35%; } 100% { left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .spinner, .bar.indeterminate .bar-fill { animation-duration: 3s; } }
+
+/* ---------- tidy prompt ---------- */
+.tidy { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-top: .5rem; padding: .55rem .85rem; border-radius: 10px; background: var(--warn-bg); color: var(--warn); font-size: .9rem; flex-wrap: wrap; }
+.tidy-done { background: var(--device-bg); color: var(--device); }
+.btn-small { padding: .4rem .8rem; font-size: .85rem; }
+label.btn.disabled { opacity: .55; pointer-events: none; }
+textarea.doc:disabled { opacity: .7; }

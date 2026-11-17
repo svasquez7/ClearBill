@@ -11,5 +11,6 @@ builder.Services.AddScoped(_ => new HttpClient { BaseAddress = new Uri(builder.H
 builder.Services.AddScoped<HybridAiClient>();
 builder.Services.AddScoped<RedactionService>();
 builder.Services.AddScoped<BillAnalysisService>();
+builder.Services.AddScoped<BillFormatter>();
 
 await builder.Build().RunAsync();

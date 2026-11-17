@@ -47,6 +47,11 @@ Do NOT list: doctor or clinician names, hospital/clinic/insurer names and addres
 dates of service, procedure codes (CPT/HCPCS), descriptions, or dollar amounts. Those are needed to analyze the bill.
 Copy each item EXACTLY as it appears in the text. If there are none, return an empty list.`;
 
+const TIDY_SYSTEM = `You restore the layout of text copied from a PDF medical bill or insurance Explanation of Benefits,
+where the line breaks were lost. Put each labeled field, each charge line and each table row on its own line,
+and align table columns with spaces. Never change, add, remove or reorder any word, number or symbol:
+only change spaces and line breaks. Output only the restored text, with no commentary and no code fences.`;
+
 const TRANSCRIBE_PROMPT = `Transcribe all text in this image of a medical bill or insurance statement exactly as written.
 Keep the line structure and table columns (use spaces to align). Do not summarize, correct or add anything.`;
 
@@ -115,7 +120,19 @@ const textIO = {
   expectedOutputs: [{ type: "text", languages: ["en"] }],
 };
 
-let entityModel, transcribeModel, analysisModel, letterModel;
+let entityModel, transcribeModel, tidyModel, analysisModel, letterModel;
+
+function getTidyModel() {
+  return (tidyModel ??= getGenerativeModel(ai, {
+    mode: InferenceMode.ONLY_ON_DEVICE, // raw bill text contains PHI, so it is only reformatted locally
+    onDeviceParams: {
+      createOptions: {
+        ...textIO,
+        initialPrompts: [{ role: "system", content: [{ type: "text", value: TIDY_SYSTEM }] }],
+      },
+    },
+  }));
+}
 
 function getEntityModel() {
   return (entityModel ??= getGenerativeModel(ai, {
@@ -207,6 +224,10 @@ export async function prepareOnDevice(progressRef) {
 export function detectEntities(chunk) {
   const prompt = `List the personal identifiers in this document excerpt.\n\n"""\n${chunk}\n"""`;
   return run(getEntityModel(), prompt, "ON_DEVICE");
+}
+
+export function tidyLayout(chunk) {
+  return run(getTidyModel(), `Restore the layout of this text:\n\n${chunk}`, "ON_DEVICE");
 }
 
 export function transcribeImage(base64, mimeType) {

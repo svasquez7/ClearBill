@@ -44,7 +44,7 @@ public sealed partial class RedactionService(HybridAiClient ai)
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
 
     /// <param name="useOnDeviceModel">False = pattern-only mode (user consented after no local model was available).</param>
-    public async Task<RedactionResult> RedactAsync(string bill, string eob, bool useOnDeviceModel, Action<string>? status = null)
+    public async Task<RedactionResult> RedactAsync(string bill, string eob, bool useOnDeviceModel, Action<string, double?>? status = null)
     {
         var result = new RedactionResult { OriginalBill = bill, OriginalEob = eob, PatternOnly = !useOnDeviceModel };
         var combined = bill + "\n" + eob;
@@ -55,7 +55,7 @@ public sealed partial class RedactionService(HybridAiClient ai)
             var chunks = Chunk(combined).ToList();
             for (var i = 0; i < chunks.Count; i++)
             {
-                status?.Invoke($"Scanning part {i + 1} of {chunks.Count} on this device…");
+                status?.Invoke($"Finding personal details: part {i + 1} of {chunks.Count}", (double)i / chunks.Count);
                 AiResult response;
                 try
                 {
@@ -79,6 +79,7 @@ public sealed partial class RedactionService(HybridAiClient ai)
             }
         }
 
+        status?.Invoke("Running pattern checks and leak check…", useOnDeviceModel ? 1 : null);
         foreach (var (type, pattern, group) in Patterns)
         {
             foreach (Match m in pattern.Matches(combined))

@@ -42,6 +42,22 @@ public sealed class HybridAiClient(IJSRuntime js) : IAsyncDisposable
     public async Task<AiResult> TranscribeImageAsync(string base64, string mimeType) =>
         await (await Module).InvokeAsync<AiResult>("transcribeImage", TimeSpan.FromMinutes(5), base64, mimeType);
 
+    public async Task<AiResult> TidyLayoutAsync(string chunk) =>
+        await (await Module).InvokeAsync<AiResult>("tidyLayout", TimeSpan.FromMinutes(5), chunk);
+
+    // ---- PDF reading (pdf.js, fully local) ----
+
+    private Task<IJSObjectReference>? _pdfModule;
+
+    private Task<IJSObjectReference> PdfModule =>
+        _pdfModule ??= js.InvokeAsync<IJSObjectReference>("import", "./js/pdf-text.js").AsTask();
+
+    public async Task<PdfText> LoadPdfAsync(string base64) =>
+        await (await PdfModule).InvokeAsync<PdfText>("loadPdf", TimeSpan.FromMinutes(2), base64);
+
+    public async Task<string> RenderPdfPageAsync(int pageNumber) =>
+        await (await PdfModule).InvokeAsync<string>("renderPdfPage", TimeSpan.FromMinutes(1), pageNumber);
+
     public async Task<AiResult> AnalyzeBillAsync(string redactedBill, string redactedEob) =>
         await (await Module).InvokeAsync<AiResult>("analyzeBill", TimeSpan.FromMinutes(3),
             redactedBill, redactedEob, Today());
@@ -54,9 +70,12 @@ public sealed class HybridAiClient(IJSRuntime js) : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        if (_module is { IsCompletedSuccessfully: true })
+        foreach (var module in new[] { _module, _pdfModule })
         {
-            try { await (await _module).DisposeAsync(); } catch (JSDisconnectedException) { }
+            if (module is { IsCompletedSuccessfully: true })
+            {
+                try { await (await module).DisposeAsync(); } catch (JSDisconnectedException) { }
+            }
         }
     }
 }
