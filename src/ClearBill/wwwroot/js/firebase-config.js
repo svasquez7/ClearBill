@@ -1,9 +1,10 @@
 // Firebase web config. These values are not secrets (App Check protects the AI endpoints).
 // Firebase console → Project settings → Your apps → Web app → SDK setup and configuration → "Config".
 
-// Firebase JS SDK version loaded from the gstatic CDN. Hybrid inference needs >= 12.5.0.
+// Firebase JS SDK version loaded from the gstatic CDN. Hybrid inference needs >= 12.5.0;
+// initializeDeviceModel() (used by "Prepare on-device model") needs >= 12.14.0.
 // Check the latest with:  npm view firebase version
-export const FIREBASE_SDK_VERSION = "12.6.0";
+export const FIREBASE_SDK_VERSION = "13.2.0";
 
 export const firebaseConfig = {
     apiKey: "AIzaSyCAphKJ5BQNYQr04WeML-0lLGXyNyGD0B0",

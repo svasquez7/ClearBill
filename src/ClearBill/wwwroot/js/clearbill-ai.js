@@ -187,9 +187,19 @@ export async function onDeviceAvailability() {
 
 /** Must be called from a user gesture (button click). Reports download progress 0..1 to C#. */
 export async function prepareOnDevice(progressRef) {
+  const report = (fraction) => progressRef?.invokeMethodAsync("OnProgress", fraction);
   const model = getEntityModel();
   if (typeof model.initializeDeviceModel === "function") {
-    await model.initializeDeviceModel((fraction) => progressRef?.invokeMethodAsync("OnProgress", fraction));
+    await model.initializeDeviceModel(report);
+  } else if (typeof LanguageModel !== "undefined") {
+    // Older SDKs: trigger Chrome's download directly through the Prompt API.
+    const session = await LanguageModel.create({
+      ...textIO,
+      monitor(m) {
+        m.addEventListener("downloadprogress", (e) => report(e.loaded));
+      },
+    });
+    session.destroy?.();
   }
   return await onDeviceAvailability();
 }
