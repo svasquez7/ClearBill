@@ -6,17 +6,17 @@
 export const FIREBASE_SDK_VERSION = "12.6.0";
 
 export const firebaseConfig = {
-  apiKey: "REPLACE_ME",
-  authDomain: "REPLACE_ME.firebaseapp.com",
-  projectId: "REPLACE_ME",
-  storageBucket: "REPLACE_ME.firebasestorage.app",
-  messagingSenderId: "REPLACE_ME",
-  appId: "REPLACE_ME",
+    apiKey: "AIzaSyCAphKJ5BQNYQr04WeML-0lLGXyNyGD0B0",
+    authDomain: "clearbill-12f5d.firebaseapp.com",
+    projectId: "clearbill-12f5d",
+    storageBucket: "clearbill-12f5d.firebasestorage.app",
+    messagingSenderId: "1082007756594",
+    appId: "1:1082007756594:web:cc52a8296f4a359608412b"
 };
 
 // App Check → Apps → your web app → reCAPTCHA Enterprise site key.
 // On localhost a debug token is used instead (see README).
-export const appCheckSiteKey = "REPLACE_ME";
+export const appCheckSiteKey = "6LcYMyUuAAAAAFVSa6P6ioopG3K7yp3moQIqc4IZ";
 
 // Cloud model used for the analysis and letter steps (only redacted text is ever sent).
 export const cloudModelName = "gemini-3.8-flash";
