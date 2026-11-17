@@ -1,0 +1,28 @@
+SUMMIT PEAK HEALTH
+EXPLANATION OF BENEFITS - THIS IS NOT A BILL
+
+Member: Jordan A. Reyes                 Member ID: SPH77310482-01
+4417 Juniper Hollow Ln, Apt 3B, Lakeview, CO 80999
+Claim #: 2026-0922-55810                Processed: 10/14/2026
+Provider: Riverbend Regional Medical Center (IN-NETWORK)
+Date of Service: 09/22/2026
+
+SERVICE                  BILLED    ALLOWED   PLAN PAID   YOUR RESPONSIBILITY   NOTES
+ED Visit (99285)       3,240.00   1,520.00    1,216.00         304.00          Coinsurance 20%
+Lab - CBC (85025)        186.00      42.00       33.60           8.40          Coinsurance 20%
+Lab - CBC (85025)        186.00       0.00        0.00           0.00          D17
+Lab - CMP (80053)        298.00      61.00       48.80          12.20          Coinsurance 20%
+X-Ray Chest (71046)      612.00     148.00      118.40          29.60          Coinsurance 20%
+IV Push (96374)          428.00     190.00      152.00          38.00          Coinsurance 20%
+Ketorolac (J1885)         94.00      21.00       16.80           4.20          Coinsurance 20%
+Saline (A4216)            38.00       0.00        0.00           0.00          B12
+Supplies (99070)         265.00       0.00        0.00           0.00          B12
+
+TOTALS                 5,347.00   1,982.00    1,585.60         396.40
+
+NOTE CODES
+D17  Duplicate of a service already processed on this claim. Not payable. Member is not responsible.
+B12  Included in the payment for another service. Member is not responsible.
+
+Your in-network provider agreed to accept the allowed amount. You should not be billed more than
+"Your Responsibility" ($396.40). Questions: Member Services 1-800-555-0144.

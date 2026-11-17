@@ -1,0 +1,7 @@
+{
+  "hosting": {
+    "public": "publish/wwwroot",
+    "ignore": ["firebase.json", "**/.*"],
+    "rewrites": [{ "source": "**", "destination": "/index.html" }]
+  }
+}

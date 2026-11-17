@@ -1,0 +1,240 @@
+// ClearBill: Firebase AI Logic hybrid inference layer.
+// Called from C# through IJSRuntime (see Services/HybridAiClient.cs).
+//
+// Privacy design:
+//   * Detecting personal identifiers and reading photos of bills run ONLY_ON_DEVICE (Gemini Nano in Chrome).
+//     If no on-device model is available, these calls throw and nothing is sent anywhere ("fail closed").
+//   * Analysis and letter drafting run ONLY_IN_CLOUD and only ever receive redacted text.
+//   * The token map that turns [PATIENT_1] back into a real name lives in C# memory in the browser.
+
+import { FIREBASE_SDK_VERSION, firebaseConfig, appCheckSiteKey, cloudModelName } from "./firebase-config.js";
+
+const cdn = (name) => `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/${name}.js`;
+const { initializeApp } = await import(cdn("firebase-app"));
+const { getAI, getGenerativeModel, GoogleAIBackend, InferenceMode, Schema } = await import(cdn("firebase-ai"));
+const { initializeAppCheck, ReCaptchaEnterpriseProvider } = await import(cdn("firebase-app-check"));
+
+const app = initializeApp(firebaseConfig);
+
+// App Check (required by Firebase AI Logic). Debug token on localhost; register it in the console.
+if (["localhost", "127.0.0.1"].includes(location.hostname)) {
+  self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+}
+if (appCheckSiteKey && appCheckSiteKey !== "REPLACE_ME") {
+  initializeAppCheck(app, {
+    provider: new ReCaptchaEnterpriseProvider(appCheckSiteKey),
+    isTokenAutoRefreshEnabled: true,
+  });
+} else {
+  console.warn("[ClearBill] App Check site key not set; cloud calls will fail if App Check enforcement is on.");
+}
+
+const ai = getAI(app, { backend: new GoogleAIBackend() });
+
+// ---------------------------------------------------------------- prompts
+
+const ENTITY_TYPES = ["PERSON_NAME", "ADDRESS", "DATE_OF_BIRTH", "PHONE", "EMAIL", "ID_NUMBER", "SSN"];
+
+const REDACTION_SYSTEM = `You are a privacy filter for medical bills and insurance Explanation of Benefits (EOB) documents.
+List every piece of text that identifies the PATIENT, GUARANTOR, SUBSCRIBER or their family:
+- PERSON_NAME: their names, in every form that appears (e.g. "Jordan A. Reyes", "REYES, JORDAN A").
+- ADDRESS: their street address, apartment, and city/state/ZIP if it is their home address.
+- DATE_OF_BIRTH: their date of birth.
+- PHONE and EMAIL: their phone numbers and email addresses.
+- ID_NUMBER: member IDs, subscriber IDs, account numbers, policy and group numbers, claim numbers, medical record numbers.
+- SSN: social security numbers.
+Do NOT list: doctor or clinician names, hospital/clinic/insurer names and addresses, billing office phone numbers,
+dates of service, procedure codes (CPT/HCPCS), descriptions, or dollar amounts. Those are needed to analyze the bill.
+Copy each item EXACTLY as it appears in the text. If there are none, return an empty list.`;
+
+const TRANSCRIBE_PROMPT = `Transcribe all text in this image of a medical bill or insurance statement exactly as written.
+Keep the line structure and table columns (use spaces to align). Do not summarize, correct or add anything.`;
+
+const ANALYSIS_INSTRUCTIONS = `You are a patient advocate who reviews US medical bills. Personal identifiers in the documents
+were replaced with tokens like [PERSON_1] or [ID_2] on the patient's device. Keep any token you mention exactly as written,
+and never guess what it stands for.
+
+Review the bill (and the EOB, if provided) and return JSON with:
+- summary: 2-4 plain-English sentences: what the visit was, what was charged, and what the patient is being asked to pay.
+- lineItems: one entry per charge line, with date, code, description, amount (as printed) and plainEnglish (one short sentence a non-expert understands).
+- issues: likely problems worth questioning, most important first. Look for duplicate charges, the bill asking for more than the EOB's
+  "patient responsibility", charges the EOB denied as included/bundled or duplicate that still appear as owed, codes billed together that
+  normally are not (unbundling), unusually high levels of service, and self-pay/uninsured rights (e.g. good faith estimates, discounts).
+  severity is high (likely money owed back to the patient), medium (worth asking), or low (informational). estimatedSavings is a dollar
+  string like "$790.00" or "" if unknown. Only report issues supported by the documents; do not invent facts.
+- questionsToAsk: 3-6 specific questions the patient should ask the billing office or insurer.`;
+
+// ---------------------------------------------------------------- schemas
+
+const entitySchema = Schema.object({
+  properties: {
+    entities: Schema.array({
+      items: Schema.object({
+        properties: {
+          text: Schema.string(),
+          type: Schema.enumString({ enum: ENTITY_TYPES }),
+        },
+      }),
+    }),
+  },
+});
+
+const analysisSchema = Schema.object({
+  properties: {
+    summary: Schema.string(),
+    lineItems: Schema.array({
+      items: Schema.object({
+        properties: {
+          date: Schema.string(),
+          code: Schema.string(),
+          description: Schema.string(),
+          amount: Schema.string(),
+          plainEnglish: Schema.string(),
+        },
+      }),
+    }),
+    issues: Schema.array({
+      items: Schema.object({
+        properties: {
+          severity: Schema.enumString({ enum: ["high", "medium", "low"] }),
+          title: Schema.string(),
+          detail: Schema.string(),
+          estimatedSavings: Schema.string(),
+        },
+      }),
+    }),
+    questionsToAsk: Schema.array({ items: Schema.string() }),
+  },
+});
+
+// ---------------------------------------------------------------- models
+// A model's configuration lasts for the lifetime of the instance, so each job gets its own instance.
+
+const textIO = {
+  expectedInputs: [{ type: "text", languages: ["en"] }],
+  expectedOutputs: [{ type: "text", languages: ["en"] }],
+};
+
+let entityModel, transcribeModel, analysisModel, letterModel;
+
+function getEntityModel() {
+  return (entityModel ??= getGenerativeModel(ai, {
+    mode: InferenceMode.ONLY_ON_DEVICE, // privacy firewall: never falls back to the cloud
+    onDeviceParams: {
+      createOptions: {
+        ...textIO,
+        initialPrompts: [{ role: "system", content: [{ type: "text", value: REDACTION_SYSTEM }] }],
+      },
+      promptOptions: { responseConstraint: entitySchema },
+    },
+  }));
+}
+
+function getTranscribeModel() {
+  return (transcribeModel ??= getGenerativeModel(ai, {
+    mode: InferenceMode.ONLY_ON_DEVICE, // the raw photo contains PHI, so it is read locally only
+    onDeviceParams: {
+      createOptions: {
+        expectedInputs: [{ type: "text", languages: ["en"] }, { type: "image" }],
+        expectedOutputs: [{ type: "text", languages: ["en"] }],
+      },
+    },
+  }));
+}
+
+function getAnalysisModel() {
+  return (analysisModel ??= getGenerativeModel(ai, {
+    mode: InferenceMode.ONLY_IN_CLOUD, // only redacted text reaches this model
+    inCloudParams: {
+      model: cloudModelName,
+      generationConfig: {
+        responseMimeType: "application/json",
+        responseSchema: analysisSchema,
+        temperature: 0.2,
+      },
+    },
+  }));
+}
+
+function getLetterModel() {
+  return (letterModel ??= getGenerativeModel(ai, {
+    mode: InferenceMode.ONLY_IN_CLOUD,
+    inCloudParams: { model: cloudModelName, generationConfig: { temperature: 0.4 } },
+  }));
+}
+
+async function run(model, request, expectedSource) {
+  const result = await model.generateContent(request);
+  const response = result.response;
+  return {
+    text: response.text(),
+    // inferenceSource is reported by JS SDK >= 12.5.0
+    source: String(response.inferenceSource ?? expectedSource),
+  };
+}
+
+// ---------------------------------------------------------------- exports for C#
+
+/** "available" | "downloadable" | "downloading" | "unavailable" | "unsupported" */
+export async function onDeviceAvailability() {
+  if (typeof LanguageModel === "undefined") return "unsupported";
+  try {
+    return await LanguageModel.availability(textIO);
+  } catch {
+    return "unavailable";
+  }
+}
+
+/** Must be called from a user gesture (button click). Reports download progress 0..1 to C#. */
+export async function prepareOnDevice(progressRef) {
+  const model = getEntityModel();
+  if (typeof model.initializeDeviceModel === "function") {
+    await model.initializeDeviceModel((fraction) => progressRef?.invokeMethodAsync("OnProgress", fraction));
+  }
+  return await onDeviceAvailability();
+}
+
+export function detectEntities(chunk) {
+  const prompt = `List the personal identifiers in this document excerpt.\n\n"""\n${chunk}\n"""`;
+  return run(getEntityModel(), prompt, "ON_DEVICE");
+}
+
+export function transcribeImage(base64, mimeType) {
+  const imagePart = { type: "inlineData", inlineData: { data: base64, mimeType } };
+  return run(getTranscribeModel(), [TRANSCRIBE_PROMPT, imagePart], "ON_DEVICE");
+}
+
+export function analyzeBill(redactedBill, redactedEob, todayIso) {
+  const prompt = `${ANALYSIS_INSTRUCTIONS}
+
+Today's date: ${todayIso}
+
+=== BILL (redacted) ===
+${redactedBill}
+
+=== EOB (redacted) ===
+${redactedEob?.trim() ? redactedEob : "(none provided)"}`;
+  return run(getAnalysisModel(), prompt, "IN_CLOUD");
+}
+
+export function draftLetter(redactedBill, redactedEob, analysisJson, todayIso) {
+  const prompt = `Write a firm, polite billing dispute letter from the patient to the provider's billing office.
+
+Rules:
+- Personal details were replaced with tokens like [PERSON_1], [ADDRESS_1], [ID_1]. Use those tokens wherever the patient's
+  name, address or account number belong. Do not invent personal details and do not explain the tokens.
+- Date the letter ${todayIso}. Address it to the billing office named on the bill.
+- Reference the account number token, date of service, and each disputed line by code and amount.
+- Ask for specific corrections, an itemized corrected statement, and that the account not go to collections while under review.
+- Plain text only, no markdown. Under 350 words.
+
+=== BILL (redacted) ===
+${redactedBill}
+
+=== EOB (redacted) ===
+${redactedEob?.trim() ? redactedEob : "(none provided)"}
+
+=== ISSUES FOUND (JSON) ===
+${analysisJson}`;
+  return run(getLetterModel(), prompt, "IN_CLOUD");
+}

@@ -1,0 +1,35 @@
+RIVERBEND REGIONAL MEDICAL CENTER
+1200 Cottonwood Parkway, Lakeview, CO 80999
+Billing Office: (555) 201-4400
+
+PATIENT STATEMENT                                  Statement Date: 10/28/2026
+
+Guarantor: Jordan A. Reyes
+Mailing Address: 4417 Juniper Hollow Ln, Apt 3B, Lakeview, CO 80999
+Phone: (555) 867-1032
+Patient Name: REYES, JORDAN A                      DOB: 03/14/1988
+Patient Account #: RRMC-00448812
+Insurance: Summit Peak Health PPO                  Member ID: SPH77310482-01
+Group #: 88421
+
+Date of Service: 09/22/2026     Emergency Department Visit
+Attending: Dr. Priya Natarajan, MD
+
+DATE        CODE    DESCRIPTION                                   CHARGES
+09/22/2026  99285   ED VISIT HIGH COMPLEXITY (LEVEL 5)          $3,240.00
+09/22/2026  85025   CBC W/ AUTO DIFFERENTIAL                      $186.00
+09/22/2026  85025   CBC W/ AUTO DIFFERENTIAL                      $186.00
+09/22/2026  80053   COMPREHENSIVE METABOLIC PANEL                 $298.00
+09/22/2026  71046   CHEST X-RAY, 2 VIEWS                          $612.00
+09/22/2026  96374   IV PUSH, SINGLE/INITIAL DRUG                  $428.00
+09/22/2026  J1885   KETOROLAC TROMETHAMINE INJ, PER 15 MG          $94.00
+09/22/2026  A4216   STERILE SALINE 10 ML                           $38.00
+09/22/2026  99070   SUPPLIES AND MATERIALS                        $265.00
+
+TOTAL CHARGES                                                   $5,347.00
+INSURANCE PAYMENTS                                             -$1,585.60
+INSURANCE ADJUSTMENTS                                          -$2,575.00
+AMOUNT DUE FROM PATIENT                                         $1,186.40
+
+Please pay by 11/27/2026. Questions? Call (555) 201-4400.
+Accounts unpaid after 90 days may be referred to a collection agency.

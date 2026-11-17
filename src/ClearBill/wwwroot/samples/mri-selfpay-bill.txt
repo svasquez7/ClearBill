@@ -1,0 +1,23 @@
+FRONT RANGE IMAGING ASSOCIATES
+88 Aspen Ridge Blvd, Suite 210, Fort Calder, CO 80998
+Patient Billing: (555) 340-7710
+
+STATEMENT OF ACCOUNT                         Statement Date: 11/02/2026
+
+Patient: Maria L. Okafor                     DOB: 11/02/1974
+Address: 2290 Larkspur Way, Fort Calder, CO 80998
+Email: maria.okafor.home@example.com
+Account No: FRI-2231907
+Insurance on file: NONE (SELF-PAY)
+Referring Physician: Dr. Samuel Whitfield
+
+DATE        CODE    DESCRIPTION                                   AMOUNT
+10/05/2026  70553   MRI BRAIN WITHOUT & WITH CONTRAST           $4,850.00
+10/05/2026  A9579   GADOLINIUM CONTRAST, PER ML (15 ML)           $675.00
+10/05/2026  70551   MRI BRAIN WITHOUT CONTRAST                  $2,900.00
+10/05/2026  G0463   HOSPITAL OUTPATIENT CLINIC VISIT              $410.00
+
+TOTAL DUE                                                       $8,835.00
+
+Payment due upon receipt. A self-pay discount may be available on request.
+No good faith estimate on file.

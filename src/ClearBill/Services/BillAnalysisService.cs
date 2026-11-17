@@ -1,0 +1,33 @@
+using System.Text.Json;
+using ClearBill.Models;
+
+namespace ClearBill.Services;
+
+/// <summary>Cloud steps. Only ever receives redacted text from a <see cref="RedactionResult"/>.</summary>
+public sealed class BillAnalysisService(HybridAiClient ai)
+{
+    private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
+
+    public sealed record AnalysisOutcome(BillAnalysis Analysis, string RawJson, string Source);
+
+    public async Task<AnalysisOutcome> AnalyzeAsync(RedactionResult redaction)
+    {
+        var response = await ai.AnalyzeBillAsync(redaction.RedactedBill, redaction.RedactedEob);
+        var json = StripFences(response.Text);
+        var analysis = JsonSerializer.Deserialize<BillAnalysis>(json, Json)
+                       ?? throw new InvalidOperationException("The cloud model returned an empty analysis.");
+        return new AnalysisOutcome(analysis, json, response.Source);
+    }
+
+    public Task<AiResult> DraftLetterAsync(RedactionResult redaction, string analysisJson) =>
+        ai.DraftLetterAsync(redaction.RedactedBill, redaction.RedactedEob, analysisJson);
+
+    private static string StripFences(string text)
+    {
+        text = text.Trim();
+        if (!text.StartsWith("```")) return text;
+        var firstNewline = text.IndexOf('\n');
+        var lastFence = text.LastIndexOf("```", StringComparison.Ordinal);
+        return firstNewline > 0 && lastFence > firstNewline ? text[(firstNewline + 1)..lastFence].Trim() : text;
+    }
+}

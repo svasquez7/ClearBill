@@ -1,0 +1,21 @@
+@* Shows where a model call actually ran, using the SDK's inferenceSource. *@
+@if (IsOnDevice)
+{
+    <span class="badge badge-device" title="Ran on Gemini Nano in this browser">🔒 On this device</span>
+}
+else if (IsCloud)
+{
+    <span class="badge badge-cloud" title="Ran on Gemini in the cloud with redacted text only">☁ Cloud · redacted text only</span>
+}
+else
+{
+    <span class="badge">@Label</span>
+}
+
+@code {
+    [Parameter] public string? Source { get; set; }
+    [Parameter] public string Label { get; set; } = "Pattern check";
+
+    private bool IsOnDevice => Source?.Contains("DEVICE", StringComparison.OrdinalIgnoreCase) == true;
+    private bool IsCloud => Source?.Contains("CLOUD", StringComparison.OrdinalIgnoreCase) == true;
+}

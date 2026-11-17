@@ -1,0 +1,418 @@
+@page "/"
+@inject HybridAiClient Ai
+@inject RedactionService Redactor
+@inject BillAnalysisService Analyzer
+@inject HttpClient Http
+
+<PageTitle>ClearBill: decode and dispute medical bills privately</PageTitle>
+
+<h1 class="sr-only">ClearBill</h1>
+
+@* ------------------------------------------------------------ on-device status *@
+<section class="device-status @StatusClass">
+    <div>
+        <strong>On-device model:</strong>
+        @switch (availability)
+        {
+            case "available": <span>Gemini Nano is ready. Personal details are found and removed in this browser.</span> break;
+            case "downloadable": <span>Gemini Nano can be downloaded to this browser (one time, a few minutes).</span> break;
+            case "downloading": <span>Gemini Nano is downloading… @(downloadPct is null ? "" : $"{downloadPct:P0}")</span> break;
+            case "checking": <span>Checking…</span> break;
+            case "unsupported": <span>Not available. Use desktop Chrome 139+ with on-device AI enabled (see Help).</span> break;
+            default: <span>Not available (@availability).</span> break;
+        }
+    </div>
+    @if (availability is "downloadable" or "downloading")
+    {
+        <button class="btn btn-secondary" @onclick="PrepareModel" disabled="@preparing">
+            @(preparing ? "Preparing…" : "Prepare on-device model")
+        </button>
+    }
+</section>
+
+<ol class="stepper">
+    <li class="@(step == Step.Input ? "active" : "done")">1 · Add your bill</li>
+    <li class="@(step == Step.Review ? "active" : step == Step.Results ? "done" : "")">2 · Check what leaves your device</li>
+    <li class="@(step == Step.Results ? "active" : "")">3 · Findings &amp; letter</li>
+</ol>
+
+@if (error is not null)
+{
+    <div class="alert alert-error">
+        <p>@error</p>
+        @if (offerPatternOnly)
+        {
+            <p>
+                You can continue with <strong>pattern-only redaction</strong> (labeled IDs, phone numbers, emails, dates of birth,
+                street addresses). It's less thorough than the on-device model, so check the next screen carefully.
+            </p>
+            <button class="btn btn-secondary" @onclick="() => Redact(useModel: false)">Continue with pattern-only redaction</button>
+        }
+    </div>
+}
+
+@* ------------------------------------------------------------ step 1: input *@
+@if (step == Step.Input)
+{
+    <section class="card">
+        <div class="row-between">
+            <h2>Your bill</h2>
+            <div class="samples">
+                Try a sample:
+                <button class="link" @onclick='() => LoadSample("er-visit")'>ER visit + EOB</button>
+                <button class="link" @onclick='() => LoadSample("mri-selfpay")'>Self-pay MRI</button>
+            </div>
+        </div>
+        <p class="hint">Paste the text of your statement, or add a photo (JPEG/PNG). Photos are read by the on-device model.</p>
+        <textarea class="doc" rows="14" @bind="billText" placeholder="Paste your itemized bill here…"></textarea>
+
+        <div class="upload">
+            <label class="btn btn-secondary">
+                📷 Read a photo on this device
+                <InputFile OnChange="ReadPhoto" accept="image/png,image/jpeg" class="hidden-input" />
+            </label>
+            @if (photoSource is not null) { <SourceBadge Source="@photoSource" /> }
+        </div>
+
+        <h2>Explanation of Benefits <span class="optional">(optional)</span></h2>
+        <p class="hint">The EOB from your insurer says what you actually owe. With it, ClearBill can spot overbilling.</p>
+        <textarea class="doc" rows="10" @bind="eobText" placeholder="Paste your EOB here…"></textarea>
+
+        <div class="actions">
+            <button class="btn btn-primary" @onclick="() => Redact(useModel: true)" disabled="@(busy || string.IsNullOrWhiteSpace(billText))">
+                🔒 Remove my personal details on this device
+            </button>
+            @if (busy) { <span class="status">@statusText</span> }
+        </div>
+    </section>
+}
+
+@* ------------------------------------------------------------ step 2: review *@
+@if (step == Step.Review && redaction is not null)
+{
+    <section class="card">
+        <div class="row-between">
+            <h2>What leaves your device</h2>
+            @if (redaction.PatternOnly)
+            {
+                <span class="badge">Pattern-only redaction</span>
+            }
+            else
+            {
+                <SourceBadge Source="@(redaction.ModelSources.FirstOrDefault())" />
+            }
+        </div>
+        <p class="hint">
+            Left: your original (highlighted parts stay here). Right: the only text that will be sent to the cloud.
+            The tokens are swapped back to your details on this device when results come back.
+        </p>
+
+        @if (redaction.LeakCheck.Count == 0)
+        {
+            <div class="leak ok">✓ Leak check passed: no phone numbers, emails, SSNs, dates of birth or labeled IDs remain in the outgoing text.</div>
+        }
+        else
+        {
+            <div class="leak warn">
+                ⚠ Possible personal details still in the outgoing text:
+                <ul>@foreach (var leak in redaction.LeakCheck) { <li>@leak</li> }</ul>
+                Hide them with “Also hide” below, or continue if they're fine to share.
+            </div>
+        }
+
+        <div class="compare">
+            <div>
+                <h3>Original · stays here</h3>
+                <pre class="doc-view">@Redactor.HighlightOriginal(redaction, redaction.OriginalBill)</pre>
+                @if (!string.IsNullOrWhiteSpace(redaction.OriginalEob))
+                {
+                    <pre class="doc-view">@Redactor.HighlightOriginal(redaction, redaction.OriginalEob)</pre>
+                }
+            </div>
+            <div>
+                <h3>Redacted · sent to the cloud</h3>
+                <pre class="doc-view outgoing">@RedactionService.HighlightTokens(redaction.RedactedBill)</pre>
+                @if (!string.IsNullOrWhiteSpace(redaction.RedactedEob))
+                {
+                    <pre class="doc-view outgoing">@RedactionService.HighlightTokens(redaction.RedactedEob)</pre>
+                }
+            </div>
+        </div>
+
+        <h3>Hidden details (@redaction.Hits.Count)</h3>
+        <table class="hits">
+            <thead><tr><th>Token</th><th>Your detail</th><th>Type</th><th>Found by</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var hit in redaction.Hits.OrderBy(h => h.Token))
+                {
+                    <tr>
+                        <td><span class="token">@hit.Token</span></td>
+                        <td>@hit.Value @if (hit.Aliases.Count > 0) { <span class="alias">(also @(string.Join(", ", hit.Aliases)))</span> }</td>
+                        <td>@hit.Type.Replace('_', ' ').ToLowerInvariant()</td>
+                        <td>@FoundBy(hit.DetectedBy)</td>
+                        <td><button class="link" title="Keep this visible (e.g. the clinic's own phone number)" @onclick="() => Redactor.Remove(redaction, hit)">Keep visible</button></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        <div class="add-term">
+            <input @bind="extraTerm" placeholder="Also hide… (e.g. a family member's name)" @onkeydown="OnExtraTermKey" />
+            <button class="btn btn-secondary" @onclick="AddTerm">Also hide</button>
+        </div>
+
+        <div class="actions">
+            <button class="btn btn-ghost" @onclick="StartOver">← Edit bill</button>
+            <button class="btn btn-primary" @onclick="Analyze" disabled="@busy">☁ Send redacted text for review</button>
+            @if (busy) { <span class="status">@statusText</span> }
+        </div>
+    </section>
+}
+
+@* ------------------------------------------------------------ step 3: results *@
+@if (step == Step.Results && redaction is not null && analysis is not null)
+{
+    <section class="card">
+        <div class="row-between">
+            <h2>What this bill says</h2>
+            <SourceBadge Source="@analysisSource" />
+        </div>
+        <p class="summary">@R(analysis.Summary)</p>
+
+        @if (analysis.Issues.Count > 0)
+        {
+            <h3>Worth questioning</h3>
+            <div class="issues">
+                @foreach (var issue in analysis.Issues)
+                {
+                    <article class="issue sev-@issue.Severity">
+                        <div class="row-between">
+                            <strong>@R(issue.Title)</strong>
+                            @if (!string.IsNullOrWhiteSpace(issue.EstimatedSavings)) { <span class="savings">@issue.EstimatedSavings</span> }
+                        </div>
+                        <p>@R(issue.Detail)</p>
+                    </article>
+                }
+            </div>
+        }
+
+        <h3>Line by line</h3>
+        <table class="lines">
+            <thead><tr><th>Date</th><th>Code</th><th>Charge</th><th>Amount</th><th>In plain English</th></tr></thead>
+            <tbody>
+                @foreach (var line in analysis.LineItems)
+                {
+                    <tr><td>@line.Date</td><td><code>@line.Code</code></td><td>@line.Description</td><td class="num">@line.Amount</td><td>@R(line.PlainEnglish)</td></tr>
+                }
+            </tbody>
+        </table>
+
+        @if (analysis.QuestionsToAsk.Count > 0)
+        {
+            <h3>Questions to ask</h3>
+            <ul>@foreach (var q in analysis.QuestionsToAsk) { <li>@R(q)</li> }</ul>
+        }
+    </section>
+
+    <section class="card">
+        <div class="row-between">
+            <h2>Dispute letter</h2>
+            @if (letterSource is not null) { <SourceBadge Source="@letterSource" /> }
+        </div>
+        @if (letter is null)
+        {
+            <p class="hint">Drafted in the cloud from redacted text, then your details are filled back in on this device.</p>
+            <button class="btn btn-primary" @onclick="DraftLetter" disabled="@busy">✉ Draft my dispute letter</button>
+            @if (busy) { <span class="status">@statusText</span> }
+        }
+        else
+        {
+            <p class="hint">Your name, address and account numbers were filled in on this device. Edit freely before sending.</p>
+            <textarea class="doc letter" rows="22" @bind="letter"></textarea>
+        }
+        <div class="actions">
+            <button class="btn btn-ghost" @onclick="StartOver">Start a new bill</button>
+        </div>
+    </section>
+}
+
+@code {
+    private enum Step { Input, Review, Results }
+
+    private Step step = Step.Input;
+    private string availability = "checking";
+    private double? downloadPct;
+    private bool preparing, busy, offerPatternOnly;
+    private string? statusText, error, photoSource;
+
+    private string billText = "", eobText = "", extraTerm = "";
+    private RedactionResult? redaction;
+    private BillAnalysis? analysis;
+    private string? analysisJson, analysisSource, letter, letterSource;
+
+    private string StatusClass => availability switch
+    {
+        "available" => "ok",
+        "downloadable" or "downloading" or "checking" => "pending",
+        _ => "bad",
+    };
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        availability = await Ai.GetOnDeviceAvailabilityAsync();
+        StateHasChanged();
+    }
+
+    private async Task PrepareModel()
+    {
+        preparing = true;
+        availability = "downloading";
+        try
+        {
+            availability = await Ai.PrepareOnDeviceAsync(fraction =>
+            {
+                downloadPct = fraction;
+                _ = InvokeAsync(StateHasChanged);
+            });
+        }
+        catch (Exception ex)
+        {
+            availability = $"error: {ex.Message}";
+        }
+        finally
+        {
+            preparing = false;
+        }
+    }
+
+    private async Task LoadSample(string name)
+    {
+        // (Hosting rewrites unknown paths to index.html, so don't probe for files that may not exist.)
+        var hasEob = name == "er-visit";
+        billText = await Http.GetStringAsync($"samples/{name}-bill.txt");
+        eobText = hasEob ? await Http.GetStringAsync($"samples/{name}-eob.txt") : "";
+    }
+
+    private async Task ReadPhoto(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file.ContentType is not ("image/jpeg" or "image/png"))
+        {
+            error = "Please use a JPEG or PNG photo (the on-device model reads those formats).";
+            return;
+        }
+
+        busy = true; error = null; statusText = "Reading the photo on this device…";
+        try
+        {
+            await using var stream = file.OpenReadStream(maxAllowedSize: 10 * 1024 * 1024);
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+            var result = await Ai.TranscribeImageAsync(Convert.ToBase64String(ms.ToArray()), file.ContentType);
+            photoSource = result.Source;
+            billText = string.IsNullOrWhiteSpace(billText) ? result.Text : billText + "\n\n" + result.Text;
+        }
+        catch (JSException ex)
+        {
+            error = "Couldn't read the photo on this device, so it was not sent anywhere. " + ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task Redact(bool useModel)
+    {
+        busy = true; error = null; offerPatternOnly = false;
+        try
+        {
+            redaction = await Redactor.RedactAsync(billText, eobText, useModel, s => { statusText = s; StateHasChanged(); });
+            step = Step.Review;
+        }
+        catch (OnDeviceUnavailableException ex)
+        {
+            error = ex.Message;
+            offerPatternOnly = true;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private void AddTerm()
+    {
+        if (redaction is null || string.IsNullOrWhiteSpace(extraTerm)) return;
+        Redactor.AddManual(redaction, extraTerm);
+        extraTerm = "";
+    }
+
+    private void OnExtraTermKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") AddTerm();
+    }
+
+    private async Task Analyze()
+    {
+        if (redaction is null) return;
+        busy = true; error = null; statusText = "Reviewing redacted bill in the cloud…";
+        try
+        {
+            var outcome = await Analyzer.AnalyzeAsync(redaction);
+            analysis = outcome.Analysis;
+            analysisJson = outcome.RawJson;
+            analysisSource = outcome.Source;
+            letter = null; letterSource = null;
+            step = Step.Results;
+        }
+        catch (Exception ex)
+        {
+            error = "The cloud review failed: " + ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task DraftLetter()
+    {
+        if (redaction is null || analysisJson is null) return;
+        busy = true; error = null; statusText = "Drafting in the cloud…";
+        try
+        {
+            var result = await Analyzer.DraftLetterAsync(redaction, analysisJson);
+            letterSource = result.Source;
+            letter = Redactor.Restore(redaction, result.Text); // tokens → your details, locally
+        }
+        catch (Exception ex)
+        {
+            error = "Drafting the letter failed: " + ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private void StartOver()
+    {
+        step = Step.Input;
+        redaction = null; analysis = null; analysisJson = null; letter = null;
+        error = null;
+    }
+
+    /// <summary>Restore tokens locally for display.</summary>
+    private string R(string? text) => Redactor.Restore(redaction, text);
+
+    private static string FoundBy(DetectedBy by) => by switch
+    {
+        DetectedBy.OnDeviceModel => "On-device AI",
+        DetectedBy.Pattern => "Pattern",
+        DetectedBy.ModelAndPattern => "On-device AI + pattern",
+        DetectedBy.User => "You",
+        _ => "",
+    };
+}
