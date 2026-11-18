@@ -11,8 +11,19 @@ public sealed class HybridAiClient(IJSRuntime js) : IAsyncDisposable
 {
     private Task<IJSObjectReference>? _module;
 
+    /// <summary>
+    /// Changes on every build (timestamp stamped in by ClearBill.csproj). Appended to JS module URLs so the browser
+    /// can never pair new C# with a cached older JS file.
+    /// </summary>
+    private static readonly string BuildId =
+        typeof(HybridAiClient).Assembly
+            .GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+            .OfType<System.Reflection.AssemblyMetadataAttribute>()
+            .FirstOrDefault(a => a.Key == "BuildStamp")?.Value
+        ?? typeof(HybridAiClient).Assembly.ManifestModule.ModuleVersionId.ToString("N")[..12];
+
     private Task<IJSObjectReference> Module =>
-        _module ??= js.InvokeAsync<IJSObjectReference>("import", "./js/clearbill-ai.js").AsTask();
+        _module ??= js.InvokeAsync<IJSObjectReference>("import", $"./js/clearbill-ai.js?v={BuildId}").AsTask();
 
     /// <summary>"available", "downloadable", "downloading", "unavailable", "unsupported", or "error: ...".</summary>
     public async Task<string> GetOnDeviceAvailabilityAsync()
@@ -50,7 +61,7 @@ public sealed class HybridAiClient(IJSRuntime js) : IAsyncDisposable
     private Task<IJSObjectReference>? _pdfModule;
 
     private Task<IJSObjectReference> PdfModule =>
-        _pdfModule ??= js.InvokeAsync<IJSObjectReference>("import", "./js/pdf-text.js").AsTask();
+        _pdfModule ??= js.InvokeAsync<IJSObjectReference>("import", $"./js/pdf-text.js?v={BuildId}").AsTask();
 
     public async Task<PdfText> LoadPdfAsync(string base64) =>
         await (await PdfModule).InvokeAsync<PdfText>("loadPdf", TimeSpan.FromMinutes(2), base64);

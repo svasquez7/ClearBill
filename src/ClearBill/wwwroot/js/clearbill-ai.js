@@ -7,14 +7,15 @@
 //   * Analysis and letter drafting run ONLY_IN_CLOUD and only ever receive redacted text.
 //   * The token map that turns [PATIENT_1] back into a real name lives in C# memory in the browser.
 
-import {
+// Load the config with the same ?v=<build> tag this module was loaded with, so it is never a stale cached copy.
+const {
   FIREBASE_SDK_VERSION,
   firebaseConfig,
   appCheckSiteKey,
   cloudModelName,
   fallbackCloudModelName,
   cloudAttemptTimeoutMs,
-} from "./firebase-config.js";
+} = await import(`./firebase-config.js${new URL(import.meta.url).search}`);
 
 const cdn = (name) => `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/${name}.js`;
 const { initializeApp } = await import(cdn("firebase-app"));
