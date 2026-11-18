@@ -7,7 +7,13 @@
 //   * Analysis and letter drafting run ONLY_IN_CLOUD and only ever receive redacted text.
 //   * The token map that turns [PATIENT_1] back into a real name lives in C# memory in the browser.
 
-import { FIREBASE_SDK_VERSION, firebaseConfig, appCheckSiteKey, cloudModelName } from "./firebase-config.js";
+import {
+  FIREBASE_SDK_VERSION,
+  firebaseConfig,
+  appCheckSiteKey,
+  cloudModelName,
+  fallbackCloudModelName,
+} from "./firebase-config.js";
 
 const cdn = (name) => `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/${name}.js`;
 const { initializeApp } = await import(cdn("firebase-app"));
@@ -159,35 +165,82 @@ function getTranscribeModel() {
   }));
 }
 
-function getAnalysisModel() {
-  return (analysisModel ??= getGenerativeModel(ai, {
-    mode: InferenceMode.ONLY_IN_CLOUD, // only redacted text reaches this model
-    inCloudParams: {
-      model: cloudModelName,
-      generationConfig: {
-        responseMimeType: "application/json",
-        responseSchema: analysisSchema,
-        temperature: 0.2,
+// Cloud models are cached per model name so we can fall back to another model when one is overloaded.
+analysisModel = new Map();
+letterModel = new Map();
+
+function getAnalysisModel(name) {
+  if (!analysisModel.has(name)) {
+    analysisModel.set(name, getGenerativeModel(ai, {
+      mode: InferenceMode.ONLY_IN_CLOUD, // only redacted text reaches this model
+      inCloudParams: {
+        model: name,
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseSchema: analysisSchema,
+          temperature: 0.2,
+        },
       },
-    },
-  }));
+    }));
+  }
+  return analysisModel.get(name);
 }
 
-function getLetterModel() {
-  return (letterModel ??= getGenerativeModel(ai, {
-    mode: InferenceMode.ONLY_IN_CLOUD,
-    inCloudParams: { model: cloudModelName, generationConfig: { temperature: 0.4 } },
-  }));
+function getLetterModel(name) {
+  if (!letterModel.has(name)) {
+    letterModel.set(name, getGenerativeModel(ai, {
+      mode: InferenceMode.ONLY_IN_CLOUD,
+      inCloudParams: { model: name, generationConfig: { temperature: 0.4 } },
+    }));
+  }
+  return letterModel.get(name);
 }
 
-async function run(model, request, expectedSource) {
+async function run(model, request, expectedSource, modelName) {
   const result = await model.generateContent(request);
   const response = result.response;
   return {
     text: response.text(),
     // inferenceSource is reported by JS SDK >= 12.5.0
     source: String(response.inferenceSource ?? expectedSource),
+    model: modelName ?? null,
   };
+}
+
+// ---------------------------------------------------------------- cloud resilience
+
+const TRANSIENT = /\[(429|500|502|503|504)\b|high demand|overloaded|UNAVAILABLE|RESOURCE_EXHAUSTED|try again later/i;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Calls a cloud model, retrying transient overload errors with backoff, then falling back to a second model.
+ * statusRef (optional) receives human-readable progress via OnStatus(message).
+ */
+async function runCloud(getModel, request, statusRef) {
+  const say = (msg) => statusRef?.invokeMethodAsync("OnStatus", msg);
+  const models = [...new Set([cloudModelName, fallbackCloudModelName].filter(Boolean))];
+  const delays = [1500, 4000]; // two retries per model
+  let lastError;
+
+  for (const [m, name] of models.entries()) {
+    if (m > 0) say(`${models[m - 1]} is busy; switching to ${name}…`);
+    for (let attempt = 0; attempt <= delays.length; attempt++) {
+      try {
+        return await run(getModel(name), request, "IN_CLOUD", name);
+      } catch (err) {
+        lastError = err;
+        if (!TRANSIENT.test(String(err?.message ?? err))) throw err; // real errors (App Check, bad request) surface immediately
+        if (attempt < delays.length) {
+          say(`The model is busy right now; retrying in ${Math.round(delays[attempt] / 1000)}s (attempt ${attempt + 2} of ${delays.length + 1})…`);
+          await sleep(delays[attempt] * (0.8 + Math.random() * 0.4));
+        }
+      }
+    }
+  }
+  throw new Error(
+    "Gemini is experiencing high demand right now (tried " + models.join(" and ") + "). Please try again in a minute. " +
+      "Your redacted bill is still here, so nothing needs to be redone. Details: " + (lastError?.message ?? lastError)
+  );
 }
 
 // ---------------------------------------------------------------- exports for C#
@@ -235,7 +288,7 @@ export function transcribeImage(base64, mimeType) {
   return run(getTranscribeModel(), [TRANSCRIBE_PROMPT, imagePart], "ON_DEVICE");
 }
 
-export function analyzeBill(redactedBill, redactedEob, todayIso) {
+export function analyzeBill(redactedBill, redactedEob, todayIso, statusRef) {
   const prompt = `${ANALYSIS_INSTRUCTIONS}
 
 Today's date: ${todayIso}
@@ -245,10 +298,10 @@ ${redactedBill}
 
 === EOB (redacted) ===
 ${redactedEob?.trim() ? redactedEob : "(none provided)"}`;
-  return run(getAnalysisModel(), prompt, "IN_CLOUD");
+  return runCloud(getAnalysisModel, prompt, statusRef);
 }
 
-export function draftLetter(redactedBill, redactedEob, analysisJson, todayIso) {
+export function draftLetter(redactedBill, redactedEob, analysisJson, todayIso, statusRef) {
   const prompt = `Write a firm, polite billing dispute letter from the patient to the provider's billing office.
 
 Rules:
@@ -267,5 +320,5 @@ ${redactedEob?.trim() ? redactedEob : "(none provided)"}
 
 === ISSUES FOUND (JSON) ===
 ${analysisJson}`;
-  return run(getLetterModel(), prompt, "IN_CLOUD");
+  return runCloud(getLetterModel, prompt, statusRef);
 }

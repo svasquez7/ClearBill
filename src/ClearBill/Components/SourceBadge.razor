@@ -5,7 +5,9 @@
 }
 else if (IsCloud)
 {
-    <span class="badge badge-cloud" title="Ran on Gemini in the cloud with redacted text only">☁ Cloud · redacted text only</span>
+    <span class="badge badge-cloud" title="Ran on @(Model ?? "Gemini") in the cloud with redacted text only">
+        ☁ Cloud · redacted text only@(Model is null ? "" : $" · {Model}")
+    </span>
 }
 else
 {
@@ -15,6 +17,8 @@ else
 @code {
     [Parameter] public string? Source { get; set; }
     [Parameter] public string Label { get; set; } = "Pattern check";
+    /// <summary>Cloud model that answered (may be the fallback model).</summary>
+    [Parameter] public string? Model { get; set; }
 
     private bool IsOnDevice => Source?.Contains("DEVICE", StringComparison.OrdinalIgnoreCase) == true;
     private bool IsCloud => Source?.Contains("CLOUD", StringComparison.OrdinalIgnoreCase) == true;

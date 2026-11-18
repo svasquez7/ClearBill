@@ -58,13 +58,21 @@ public sealed class HybridAiClient(IJSRuntime js) : IAsyncDisposable
     public async Task<string> RenderPdfPageAsync(int pageNumber) =>
         await (await PdfModule).InvokeAsync<string>("renderPdfPage", TimeSpan.FromMinutes(1), pageNumber);
 
-    public async Task<AiResult> AnalyzeBillAsync(string redactedBill, string redactedEob) =>
-        await (await Module).InvokeAsync<AiResult>("analyzeBill", TimeSpan.FromMinutes(3),
-            redactedBill, redactedEob, Today());
+    public async Task<AiResult> AnalyzeBillAsync(string redactedBill, string redactedEob, Action<string>? onStatus = null)
+    {
+        var module = await Module;
+        using var sink = DotNetObjectReference.Create(new StatusSink(onStatus));
+        return await module.InvokeAsync<AiResult>("analyzeBill", TimeSpan.FromMinutes(4),
+            redactedBill, redactedEob, Today(), sink);
+    }
 
-    public async Task<AiResult> DraftLetterAsync(string redactedBill, string redactedEob, string analysisJson) =>
-        await (await Module).InvokeAsync<AiResult>("draftLetter", TimeSpan.FromMinutes(3),
-            redactedBill, redactedEob, analysisJson, Today());
+    public async Task<AiResult> DraftLetterAsync(string redactedBill, string redactedEob, string analysisJson, Action<string>? onStatus = null)
+    {
+        var module = await Module;
+        using var sink = DotNetObjectReference.Create(new StatusSink(onStatus));
+        return await module.InvokeAsync<AiResult>("draftLetter", TimeSpan.FromMinutes(4),
+            redactedBill, redactedEob, analysisJson, Today(), sink);
+    }
 
     private static string Today() => DateTime.Now.ToString("MMMM d, yyyy");
 
@@ -84,4 +92,10 @@ public sealed class ProgressSink(Action<double> onProgress)
 {
     [JSInvokable]
     public void OnProgress(double fraction) => onProgress(fraction);
+}
+
+public sealed class StatusSink(Action<string>? onStatus)
+{
+    [JSInvokable]
+    public void OnStatus(string message) => onStatus?.Invoke(message);
 }

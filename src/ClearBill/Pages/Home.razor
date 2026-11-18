@@ -182,7 +182,7 @@
     <section class="card">
         <div class="row-between">
             <h2>What this bill says</h2>
-            <SourceBadge Source="@analysisSource" />
+            <SourceBadge Source="@analysisSource" Model="@analysisModel" />
         </div>
         <p class="summary">@R(analysis.Summary)</p>
 
@@ -224,7 +224,7 @@
     <section class="card">
         <div class="row-between">
             <h2>Dispute letter</h2>
-            @if (letterSource is not null) { <SourceBadge Source="@letterSource" /> }
+            @if (letterSource is not null) { <SourceBadge Source="@letterSource" Model="@letterModel" /> }
         </div>
         @if (letter is null)
         {
@@ -262,7 +262,7 @@
     private Doc? tidyNoteFor;
     private RedactionResult? redaction;
     private BillAnalysis? analysis;
-    private string? analysisJson, analysisSource, letter, letterSource;
+    private string? analysisJson, analysisSource, analysisModel, letter, letterSource, letterModel;
 
     private bool OnDeviceReady => availability == "available";
     private const string FirstRunHint = "The first on-device run can take a few minutes while Chrome finishes setting up Gemini Nano.";
@@ -289,6 +289,14 @@
     }
 
     private void EndWork() { workMessage = null; workHint = null; workFraction = null; }
+
+    /// <summary>Retry / fallback messages from the cloud layer while the model is busy.</summary>
+    private void CloudStatus(string message)
+    {
+        workMessage = message;
+        workFraction = null;
+        _ = InvokeAsync(StateHasChanged);
+    }
 
     // ------------------------------------------------------------ tidy prompt (rendered under each textarea)
 
@@ -485,10 +493,11 @@
         StartWork("Reviewing the redacted bill line by line…", "cloud");
         try
         {
-            var outcome = await Analyzer.AnalyzeAsync(redaction);
+            var outcome = await Analyzer.AnalyzeAsync(redaction, CloudStatus);
             analysis = outcome.Analysis;
             analysisJson = outcome.RawJson;
             analysisSource = outcome.Source;
+            analysisModel = outcome.Model;
             letter = null; letterSource = null;
             step = Step.Results;
         }
@@ -508,8 +517,9 @@
         StartWork("Drafting your dispute letter…", "cloud");
         try
         {
-            var result = await Analyzer.DraftLetterAsync(redaction, analysisJson);
+            var result = await Analyzer.DraftLetterAsync(redaction, analysisJson, CloudStatus);
             letterSource = result.Source;
+            letterModel = result.Model;
             letter = Redactor.Restore(redaction, result.Text); // tokens → your details, locally
         }
         catch (Exception ex)

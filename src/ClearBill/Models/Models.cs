@@ -1,7 +1,7 @@
 namespace ClearBill.Models;
 
 /// <summary>Text returned by a model plus where it actually ran ("ON_DEVICE" or "IN_CLOUD").</summary>
-public sealed record AiResult(string Text, string Source)
+public sealed record AiResult(string Text, string Source, string? Model = null)
 {
     public bool RanOnDevice => Source.Contains("DEVICE", StringComparison.OrdinalIgnoreCase);
 }

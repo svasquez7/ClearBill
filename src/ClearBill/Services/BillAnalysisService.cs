@@ -8,19 +8,19 @@ public sealed class BillAnalysisService(HybridAiClient ai)
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
 
-    public sealed record AnalysisOutcome(BillAnalysis Analysis, string RawJson, string Source);
+    public sealed record AnalysisOutcome(BillAnalysis Analysis, string RawJson, string Source, string? Model);
 
-    public async Task<AnalysisOutcome> AnalyzeAsync(RedactionResult redaction)
+    public async Task<AnalysisOutcome> AnalyzeAsync(RedactionResult redaction, Action<string>? onStatus = null)
     {
-        var response = await ai.AnalyzeBillAsync(redaction.RedactedBill, redaction.RedactedEob);
+        var response = await ai.AnalyzeBillAsync(redaction.RedactedBill, redaction.RedactedEob, onStatus);
         var json = StripFences(response.Text);
         var analysis = JsonSerializer.Deserialize<BillAnalysis>(json, Json)
                        ?? throw new InvalidOperationException("The cloud model returned an empty analysis.");
-        return new AnalysisOutcome(analysis, json, response.Source);
+        return new AnalysisOutcome(analysis, json, response.Source, response.Model);
     }
 
-    public Task<AiResult> DraftLetterAsync(RedactionResult redaction, string analysisJson) =>
-        ai.DraftLetterAsync(redaction.RedactedBill, redaction.RedactedEob, analysisJson);
+    public Task<AiResult> DraftLetterAsync(RedactionResult redaction, string analysisJson, Action<string>? onStatus = null) =>
+        ai.DraftLetterAsync(redaction.RedactedBill, redaction.RedactedEob, analysisJson, onStatus);
 
     private static string StripFences(string text)
     {

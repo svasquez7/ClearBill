@@ -21,3 +21,6 @@ export const appCheckSiteKey = "6LcYMyUuAAAAAFVSa6P6ioopG3K7yp3moQIqc4IZ";
 
 // Cloud model used for the analysis and letter steps (only redacted text is ever sent).
 export const cloudModelName = "gemini-3.8-flash";
+
+// Used automatically if the main model is overloaded (HTTP 429/500/503) after a few retries.
+export const fallbackCloudModelName = "gemini-3.5-flash-lite";
