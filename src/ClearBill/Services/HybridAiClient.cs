@@ -55,6 +55,10 @@ public sealed class HybridAiClient(IJSRuntime js) : IAsyncDisposable
     public async Task<PdfText> LoadPdfAsync(string base64) =>
         await (await PdfModule).InvokeAsync<PdfText>("loadPdf", TimeSpan.FromMinutes(2), base64);
 
+    /// <summary>Downscales large photos in the browser before the on-device model reads them.</summary>
+    public async Task<PreparedImage> PrepareImageAsync(string base64, string mimeType) =>
+        await (await PdfModule).InvokeAsync<PreparedImage>("prepareImage", TimeSpan.FromMinutes(1), base64, mimeType);
+
     public async Task<string> RenderPdfPageAsync(int pageNumber) =>
         await (await PdfModule).InvokeAsync<string>("renderPdfPage", TimeSpan.FromMinutes(1), pageNumber);
 

@@ -1,0 +1,92 @@
+@using System.Text.RegularExpressions
+@inject IJSRuntime JS
+
+@* Shows the exact prompt text that was sent to the cloud model, with redaction tokens highlighted. *@
+@if (Text is not null)
+{
+    <div class="modal-backdrop" @onclick="Close">
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="sent-title" tabindex="-1"
+             @ref="dialog" @onclick:stopPropagation="true" @onkeydown="OnKey">
+            <header class="modal-head">
+                <div>
+                    <h2 id="sent-title">Exactly what was sent to the cloud</h2>
+                    <p class="modal-meta">
+                        @Title
+                        @if (Model is not null) { <span> · @Model</span> }
+                        <span> · @Text.Length.ToString("N0") characters</span>
+                        <span> · @TokenCount personal details replaced by tokens</span>
+                    </p>
+                </div>
+                <button class="modal-close" @onclick="Close" aria-label="Close">✕</button>
+            </header>
+
+            <div class="modal-note">
+                🔒 Names, addresses, dates of birth and ID numbers stayed on this device. Tokens like
+                <span class="token">[PERSON_1]</span> were swapped back to your details locally, after the response arrived.
+                Besides this text, the request contained only response-format settings, with no personal data.
+            </div>
+
+            <pre class="doc-view outgoing modal-text">@RedactionService.HighlightTokens(Text)</pre>
+
+            <footer class="modal-foot">
+                <button class="btn btn-secondary" @onclick="Copy">@(copied ? "✓ Copied" : "Copy text")</button>
+                <button class="btn btn-primary" @onclick="Close">Close</button>
+            </footer>
+        </div>
+    </div>
+}
+
+@code {
+    /// <summary>Null = closed.</summary>
+    [Parameter] public string? Text { get; set; }
+    [Parameter] public string Title { get; set; } = "Cloud request";
+    [Parameter] public string? Model { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private ElementReference dialog;
+    private bool copied;
+    private string? shownText;
+
+    private int TokenCount => Text is null
+        ? 0
+        : Regex.Matches(Text, @"\[[A-Z]+_\d+\]").Select(m => m.Value).Distinct().Count();
+
+    protected override void OnParametersSet()
+    {
+        if (!ReferenceEquals(Text, shownText)) copied = false;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Text is not null && !ReferenceEquals(Text, shownText))
+        {
+            shownText = Text;
+            await dialog.FocusAsync(); // so Escape closes it right away
+        }
+        else if (Text is null)
+        {
+            shownText = null;
+        }
+    }
+
+    private Task Close() => OnClose.InvokeAsync();
+
+    private async Task OnKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") await Close();
+    }
+
+    private async Task Copy()
+    {
+        if (Text is null) return;
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", Text);
+            copied = true;
+        }
+        catch (JSException)
+        {
+            // Clipboard can be blocked by browser permissions; the text is still selectable.
+        }
+    }
+}

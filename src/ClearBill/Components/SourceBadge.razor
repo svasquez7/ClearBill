@@ -1,7 +1,15 @@
-@* Shows where a model call actually ran, using the SDK's inferenceSource. *@
+@* Shows where a model call actually ran, using the SDK's inferenceSource.
+   For cloud calls with Sent text, the badge is a button that opens the exact request. *@
 @if (IsOnDevice)
 {
     <span class="badge badge-device" title="Ran on Gemini Nano in this browser">🔒 On this device</span>
+}
+else if (IsCloud && Sent is not null)
+{
+    <button type="button" class="badge badge-cloud badge-button" title="See exactly what was sent to the cloud" @onclick="() => open = true">
+        ☁ Cloud · redacted text only@(Model is null ? "" : $" · {Model}") <span class="badge-cta">· view what was sent</span>
+    </button>
+    <SentTextModal Text="@(open ? Sent : null)" Title="@SentTitle" Model="@Model" OnClose="() => open = false" />
 }
 else if (IsCloud)
 {
@@ -19,6 +27,11 @@ else
     [Parameter] public string Label { get; set; } = "Pattern check";
     /// <summary>Cloud model that answered (may be the fallback model).</summary>
     [Parameter] public string? Model { get; set; }
+    /// <summary>Exact prompt text sent to the cloud. When set, the badge becomes clickable.</summary>
+    [Parameter] public string? Sent { get; set; }
+    [Parameter] public string SentTitle { get; set; } = "Cloud request";
+
+    private bool open;
 
     private bool IsOnDevice => Source?.Contains("DEVICE", StringComparison.OrdinalIgnoreCase) == true;
     private bool IsCloud => Source?.Contains("CLOUD", StringComparison.OrdinalIgnoreCase) == true;

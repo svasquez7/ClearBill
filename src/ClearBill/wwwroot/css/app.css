@@ -137,3 +137,21 @@ td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-n
 .btn-small { padding: .4rem .8rem; font-size: .85rem; }
 label.btn.disabled { opacity: .55; pointer-events: none; }
 textarea.doc:disabled { opacity: .7; }
+
+/* ---------- clickable cloud badge ---------- */
+.badge-button { border: 1px solid transparent; cursor: pointer; font: inherit; font-size: .8rem; font-weight: 600; }
+.badge-button:hover, .badge-button:focus-visible { border-color: var(--cloud); outline: none; }
+.badge-cta { font-weight: 500; text-decoration: underline; opacity: .85; }
+
+/* ---------- "what was sent" modal ---------- */
+.modal-backdrop { position: fixed; inset: 0; background: rgba(15, 25, 20, .45); display: flex; align-items: center; justify-content: center; padding: 1.5rem; z-index: 100; animation: fade .15s ease-out; }
+.modal { background: var(--surface); border-radius: 16px; width: min(920px, 100%); max-height: calc(100vh - 3rem); display: flex; flex-direction: column; box-shadow: 0 24px 60px rgba(0, 0, 0, .25); outline: none; }
+.modal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; padding: 1.25rem 1.5rem .5rem; }
+.modal-head h2 { margin: 0; }
+.modal-meta { margin: .25rem 0 0; color: var(--muted); font-size: .88rem; }
+.modal-close { border: 0; background: transparent; font-size: 1.15rem; cursor: pointer; color: var(--muted); padding: .25rem .5rem; border-radius: 8px; }
+.modal-close:hover { background: #eef1ec; }
+.modal-note { margin: .25rem 1.5rem .75rem; padding: .6rem .85rem; border-radius: 10px; background: var(--device-bg); color: var(--device); font-size: .88rem; }
+.modal-text { margin: 0 1.5rem; flex: 1; min-height: 200px; max-height: none; overflow: auto; }
+.modal-foot { display: flex; justify-content: flex-end; gap: .75rem; padding: 1rem 1.5rem 1.25rem; }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }

@@ -239,7 +239,9 @@ async function runCloud(getModel, request, statusRef) {
     if (m > 0) say(`${models[m - 1]} didn't answer; switching to ${name}…`);
     for (let attempt = 0; attempt <= delays.length; attempt++) {
       try {
-        return await withTimeout(run(getModel(name), request, "IN_CLOUD", name), timeoutMs);
+        const result = await withTimeout(run(getModel(name), request, "IN_CLOUD", name), timeoutMs);
+        // Return the exact prompt text that went to the cloud, so the UI can show it verbatim.
+        return { ...result, sent: typeof request === "string" ? request : JSON.stringify(request) };
       } catch (err) {
         lastError = err;
         if (err instanceof TimeoutError) {

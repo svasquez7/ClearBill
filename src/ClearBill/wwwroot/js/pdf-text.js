@@ -49,6 +49,41 @@ export async function renderPdfPage(pageNumber, scale = 2) {
   return canvas.toDataURL("image/png").split(",")[1];
 }
 
+/**
+ * Shrinks a photo so its longest side is at most maxSide pixels (keeps small images untouched).
+ * Phone photos are often 4000px+, which makes on-device reading slow. Runs entirely in the browser.
+ * Returns { base64, mimeType, width, height, scaled }.
+ */
+export async function prepareImage(base64, mimeType, maxSide = 2000) {
+  const blob = new Blob([base64ToBytes(base64)], { type: mimeType });
+  const bitmap = await createImageBitmap(blob, { imageOrientation: "from-image" });
+  const { width, height } = bitmap;
+  const scale = Math.min(1, maxSide / Math.max(width, height));
+  if (scale >= 1) {
+    bitmap.close?.();
+    return { base64, mimeType, width, height, scaled: false };
+  }
+
+  const w = Math.round(width * scale);
+  const h = Math.round(height * scale);
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, w, h);
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(bitmap, 0, 0, w, h);
+  bitmap.close?.();
+  return {
+    base64: canvas.toDataURL("image/jpeg", 0.92).split(",")[1],
+    mimeType: "image/jpeg",
+    width: w,
+    height: h,
+    scaled: true,
+  };
+}
+
 /** Rebuilds text lines from positioned text runs so table columns stay aligned. */
 function layoutPage(items) {
   const runs = items

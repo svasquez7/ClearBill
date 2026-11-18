@@ -1,7 +1,8 @@
 namespace ClearBill.Models;
 
 /// <summary>Text returned by a model plus where it actually ran ("ON_DEVICE" or "IN_CLOUD").</summary>
-public sealed record AiResult(string Text, string Source, string? Model = null)
+/// <param name="Sent">For cloud calls: the exact prompt text that was sent (already redacted).</param>
+public sealed record AiResult(string Text, string Source, string? Model = null, string? Sent = null)
 {
     public bool RanOnDevice => Source.Contains("DEVICE", StringComparison.OrdinalIgnoreCase);
 }
@@ -9,6 +10,8 @@ public sealed record AiResult(string Text, string Source, string? Model = null)
 public sealed record DetectedEntity(string Text, string Type);
 
 public sealed record PdfText(string Text, int PageCount);
+
+public sealed record PreparedImage(string Base64, string MimeType, int Width, int Height, bool Scaled);
 
 public enum DetectedBy { OnDeviceModel, Pattern, ModelAndPattern, User }
 

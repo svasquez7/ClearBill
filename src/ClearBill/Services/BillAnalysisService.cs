@@ -8,7 +8,7 @@ public sealed class BillAnalysisService(HybridAiClient ai)
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
 
-    public sealed record AnalysisOutcome(BillAnalysis Analysis, string RawJson, string Source, string? Model);
+    public sealed record AnalysisOutcome(BillAnalysis Analysis, string RawJson, string Source, string? Model, string? Sent);
 
     public async Task<AnalysisOutcome> AnalyzeAsync(RedactionResult redaction, Action<string>? onStatus = null)
     {
@@ -16,7 +16,7 @@ public sealed class BillAnalysisService(HybridAiClient ai)
         var json = StripFences(response.Text);
         var analysis = JsonSerializer.Deserialize<BillAnalysis>(json, Json)
                        ?? throw new InvalidOperationException("The cloud model returned an empty analysis.");
-        return new AnalysisOutcome(analysis, json, response.Source, response.Model);
+        return new AnalysisOutcome(analysis, json, response.Source, response.Model, response.Sent);
     }
 
     public Task<AiResult> DraftLetterAsync(RedactionResult redaction, string analysisJson, Action<string>? onStatus = null) =>

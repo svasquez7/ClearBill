@@ -4,6 +4,7 @@
 @inject BillAnalysisService Analyzer
 @inject BillFormatter Formatter
 @inject HttpClient Http
+@inject IJSRuntime JS
 
 <PageTitle>ClearBill: decode and dispute medical bills privately</PageTitle>
 
@@ -70,7 +71,7 @@
         <div class="upload">
             <label class="btn btn-secondary @(busy ? "disabled" : "")">
                 📄 Add PDF or photo
-                <InputFile OnChange="e => OpenFile(e, Doc.Bill)" accept="application/pdf,image/png,image/jpeg" class="hidden-input" disabled="@busy" />
+                <InputFile @key="fileInputKey" OnChange="e => OpenFile(e, Doc.Bill)" accept="application/pdf,image/png,image/jpeg" class="hidden-input" disabled="@busy" />
             </label>
             @if (billSource is not null) { <SourceBadge Source="@billSource" Label="Read locally (PDF text)" /> }
         </div>
@@ -82,7 +83,7 @@
         <div class="upload">
             <label class="btn btn-secondary @(busy ? "disabled" : "")">
                 📄 Add PDF or photo
-                <InputFile OnChange="e => OpenFile(e, Doc.Eob)" accept="application/pdf,image/png,image/jpeg" class="hidden-input" disabled="@busy" />
+                <InputFile @key="fileInputKey" OnChange="e => OpenFile(e, Doc.Eob)" accept="application/pdf,image/png,image/jpeg" class="hidden-input" disabled="@busy" />
             </label>
             @if (eobSource is not null) { <SourceBadge Source="@eobSource" Label="Read locally (PDF text)" /> }
         </div>
@@ -170,7 +171,7 @@
         </div>
 
         <div class="actions">
-            <button class="btn btn-ghost" @onclick="StartOver" disabled="@busy">← Edit bill</button>
+            <button class="btn btn-ghost" @onclick="EditBill" disabled="@busy">← Edit bill</button>
             <button class="btn btn-primary" @onclick="Analyze" disabled="@busy">☁ Send redacted text for review</button>
         </div>
     </section>
@@ -182,7 +183,7 @@
     <section class="card">
         <div class="row-between">
             <h2>What this bill says</h2>
-            <SourceBadge Source="@analysisSource" Model="@analysisModel" />
+            <SourceBadge Source="@analysisSource" Model="@analysisModel" Sent="@analysisSent" SentTitle="Bill review request" />
         </div>
         <p class="summary">@R(analysis.Summary)</p>
 
@@ -224,7 +225,7 @@
     <section class="card">
         <div class="row-between">
             <h2>Dispute letter</h2>
-            @if (letterSource is not null) { <SourceBadge Source="@letterSource" Model="@letterModel" /> }
+            @if (letterSource is not null) { <SourceBadge Source="@letterSource" Model="@letterModel" Sent="@letterSent" SentTitle="Dispute letter request" /> }
         </div>
         @if (letter is null)
         {
@@ -237,7 +238,8 @@
             <textarea class="doc letter" rows="22" @bind="letter"></textarea>
         }
         <div class="actions">
-            <button class="btn btn-ghost" @onclick="StartOver" disabled="@busy">Start a new bill</button>
+            <button class="btn btn-ghost" @onclick="EditBill" disabled="@busy">← Edit bill</button>
+            <button class="btn btn-secondary" @onclick="NewBill" disabled="@busy">Start a new bill</button>
         </div>
     </section>
 }
@@ -262,7 +264,8 @@
     private Doc? tidyNoteFor;
     private RedactionResult? redaction;
     private BillAnalysis? analysis;
-    private string? analysisJson, analysisSource, analysisModel, letter, letterSource, letterModel;
+    private string? analysisJson, analysisSource, analysisModel, analysisSent, letter, letterSource, letterModel, letterSent;
+    private int fileInputKey;
 
     private bool OnDeviceReady => availability == "available";
     private const string FirstRunHint = "The first on-device run can take a few minutes while Chrome finishes setting up Gemini Nano.";
@@ -280,6 +283,7 @@
     {
         workMessage = message; workWhere = where; workFraction = fraction; workHint = hint;
         error = null;
+        StateHasChanged(); // render the indicator at the next await, wherever StartWork is called
     }
 
     private void Report(string message, double? fraction)
@@ -368,21 +372,25 @@
             return;
         }
 
-        string base64;
-        await using (var stream = file.OpenReadStream(maxAllowedSize: 15 * 1024 * 1024))
-        using (var ms = new MemoryStream())
-        {
-            await stream.CopyToAsync(ms);
-            base64 = Convert.ToBase64String(ms.ToArray());
-        }
+        // Show progress immediately, before any await (Blazor only re-renders at the first await on its own).
+        StartWork(isPdf ? $"Opening {file.Name}…" : $"Step 1 of 3 · Opening {file.Name}…", "device", isPdf ? null : 0.05,
+            isPdf ? null : FirstRunHint);
 
         try
         {
+            string base64;
+            await using (var stream = file.OpenReadStream(maxAllowedSize: 25 * 1024 * 1024))
+            using (var ms = new MemoryStream())
+            {
+                await stream.CopyToAsync(ms);
+                base64 = Convert.ToBase64String(ms.ToArray());
+            }
+
             string text;
             string? source;
             if (isPdf)
             {
-                StartWork($"Reading {file.Name} in this browser…", "device");
+                Report($"Reading {file.Name} in this browser…", null);
                 var pdf = await Ai.LoadPdfAsync(base64);
                 if (pdf.Text.Trim().Length >= 40)
                 {
@@ -397,8 +405,8 @@
                     source = "ON_DEVICE";
                     for (var p = 1; p <= pages; p++)
                     {
-                        Report($"Scanned PDF: reading page {p} of {pages} with Gemini Nano…", (double)(p - 1) / pages);
                         workHint = FirstRunHint;
+                        Report($"Scanned PDF: reading page {p} of {pages} with Gemini Nano…", (double)(p - 1) / pages);
                         var png = await Ai.RenderPdfPageAsync(p);
                         var result = await Ai.TranscribeImageAsync(png, "image/png");
                         parts.Add(result.Text.Trim());
@@ -408,8 +416,15 @@
             }
             else
             {
-                StartWork("Reading the photo with Gemini Nano…", "device", hint: FirstRunHint);
-                var result = await Ai.TranscribeImageAsync(base64, file.ContentType);
+                // Large phone photos are slow for the on-device model; shrink them first (locally).
+                Report("Step 2 of 3 · Resizing the photo on this device…", 0.15);
+                var image = await Ai.PrepareImageAsync(base64, file.ContentType);
+
+                // The model call gives no progress events, so the bar is indeterminate; the timer keeps counting.
+                Report(image.Scaled
+                    ? $"Step 3 of 3 · Reading the photo with Gemini Nano ({image.Width}×{image.Height})…"
+                    : "Step 3 of 3 · Reading the photo with Gemini Nano…", null);
+                var result = await Ai.TranscribeImageAsync(image.Base64, image.MimeType);
                 text = result.Text;
                 source = result.Source;
             }
@@ -421,6 +436,10 @@
         catch (JSException ex)
         {
             error = "Couldn't read that file on this device, so it was not sent anywhere. " + ex.Message;
+        }
+        catch (IOException ex)
+        {
+            error = "Couldn't open that file (it may be larger than 25 MB). " + ex.Message;
         }
         finally
         {
@@ -498,7 +517,8 @@
             analysisJson = outcome.RawJson;
             analysisSource = outcome.Source;
             analysisModel = outcome.Model;
-            letter = null; letterSource = null;
+            analysisSent = outcome.Sent;
+            letter = null; letterSource = null; letterModel = null; letterSent = null;
             step = Step.Results;
         }
         catch (Exception ex)
@@ -520,6 +540,7 @@
             var result = await Analyzer.DraftLetterAsync(redaction, analysisJson, CloudStatus);
             letterSource = result.Source;
             letterModel = result.Model;
+            letterSent = result.Sent;
             letter = Redactor.Restore(redaction, result.Text); // tokens → your details, locally
         }
         catch (Exception ex)
@@ -532,10 +553,31 @@
         }
     }
 
-    private void StartOver()
+    /// <summary>Back to step 1 keeping the bill text (to fix or add something).</summary>
+    private void EditBill()
     {
+        ClearResults();
         step = Step.Input;
-        redaction = null; analysis = null; analysisJson = null; letter = null;
+    }
+
+    /// <summary>Clears everything for a different bill.</summary>
+    private async Task NewBill()
+    {
+        ClearResults();
+        billText = eobText = extraTerm = "";
+        billSource = eobSource = null;
+        tidyNote = null; tidyNoteFor = null;
+        offerPatternOnly = false;
+        fileInputKey++; // recreate the file pickers so the same file can be chosen again
+        step = Step.Input;
+        await JS.InvokeVoidAsync("scrollTo", 0, 0);
+    }
+
+    private void ClearResults()
+    {
+        redaction = null;
+        analysis = null; analysisJson = null; analysisSource = null; analysisModel = null; analysisSent = null;
+        letter = null; letterSource = null; letterModel = null; letterSent = null;
         error = null;
     }
 
