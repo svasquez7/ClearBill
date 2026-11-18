@@ -279,18 +279,8 @@ export async function onDeviceAvailability() {
 export async function prepareOnDevice(progressRef) {
   const report = (fraction) => progressRef?.invokeMethodAsync("OnProgress", fraction);
   const model = getEntityModel();
-  if (typeof model.initializeDeviceModel === "function") {
-    await model.initializeDeviceModel(report);
-  } else if (typeof LanguageModel !== "undefined") {
-    // Older SDKs: trigger Chrome's download directly through the Prompt API.
-    const session = await LanguageModel.create({
-      ...textIO,
-      monitor(m) {
-        m.addEventListener("downloadprogress", (e) => report(e.loaded));
-      },
-    });
-    session.destroy?.();
-  }
+  // All model work goes through Firebase AI Logic (hackathon rule); requires firebase@12.14.0+.
+  await model.initializeDeviceModel(report);
   return await onDeviceAvailability();
 }
 

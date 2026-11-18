@@ -30,7 +30,8 @@ Every result shows a badge with the SDK's `inferenceSource` (`ON_DEVICE` / `IN_C
 
 ### 1. Prerequisites
 - .NET 10 SDK
-- **Desktop Chrome 139+**. Enable `chrome://flags/#prompt-api-for-gemini-nano-multimodal-input`, then restart Chrome.
+- **Desktop Chrome** on a supported device. Open `chrome://flags`, search for **"Gemma 4 for Built-in AI"**, enable it,
+  and restart Chrome (this exposes Gemini Nano 4 through the Prompt API). Without it, ClearBill offers pattern-only redaction.
 - Optional, to pre-download Gemini Nano: in DevTools console run `await LanguageModel.availability()`, then
   `await LanguageModel.create()` if it says `downloadable`. (Or use the app's **Prepare on-device model** button.)
 
