@@ -13,6 +13,7 @@ import {
   appCheckSiteKey,
   cloudModelName,
   fallbackCloudModelName,
+  cloudAttemptTimeoutMs,
 } from "./firebase-config.js";
 
 const cdn = (name) => `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/${name}.js`;
@@ -212,6 +213,16 @@ async function run(model, request, expectedSource, modelName) {
 const TRANSIENT = /\[(429|500|502|503|504)\b|high demand|overloaded|UNAVAILABLE|RESOURCE_EXHAUSTED|try again later/i;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+class TimeoutError extends Error {}
+
+function withTimeout(promise, ms) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new TimeoutError(`No response within ${Math.round(ms / 1000)}s`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 /**
  * Calls a cloud model, retrying transient overload errors with backoff, then falling back to a second model.
  * statusRef (optional) receives human-readable progress via OnStatus(message).
@@ -222,13 +233,19 @@ async function runCloud(getModel, request, statusRef) {
   const delays = [1500, 4000]; // two retries per model
   let lastError;
 
+  const timeoutMs = cloudAttemptTimeoutMs ?? 45000;
+
   for (const [m, name] of models.entries()) {
-    if (m > 0) say(`${models[m - 1]} is busy; switching to ${name}…`);
+    if (m > 0) say(`${models[m - 1]} didn't answer; switching to ${name}…`);
     for (let attempt = 0; attempt <= delays.length; attempt++) {
       try {
-        return await run(getModel(name), request, "IN_CLOUD", name);
+        return await withTimeout(run(getModel(name), request, "IN_CLOUD", name), timeoutMs);
       } catch (err) {
         lastError = err;
+        if (err instanceof TimeoutError) {
+          console.warn(`[ClearBill] ${name} gave no response within ${timeoutMs / 1000}s`);
+          break; // a hung model is unlikely to recover in seconds: go straight to the next model
+        }
         if (!TRANSIENT.test(String(err?.message ?? err))) throw err; // real errors (App Check, bad request) surface immediately
         if (attempt < delays.length) {
           say(`The model is busy right now; retrying in ${Math.round(delays[attempt] / 1000)}s (attempt ${attempt + 2} of ${delays.length + 1})…`);
@@ -238,7 +255,7 @@ async function runCloud(getModel, request, statusRef) {
     }
   }
   throw new Error(
-    "Gemini is experiencing high demand right now (tried " + models.join(" and ") + "). Please try again in a minute. " +
+    "Gemini is busy or not responding right now (tried " + models.join(" and ") + "). Please try again in a minute. " +
       "Your redacted bill is still here, so nothing needs to be redone. Details: " + (lastError?.message ?? lastError)
   );
 }

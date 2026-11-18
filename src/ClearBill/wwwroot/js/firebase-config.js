@@ -20,7 +20,11 @@ export const firebaseConfig = {
 export const appCheckSiteKey = "6LcYMyUuAAAAAFVSa6P6ioopG3K7yp3moQIqc4IZ";
 
 // Cloud model used for the analysis and letter steps (only redacted text is ever sent).
-export const cloudModelName = "gemini-3.8-flash";
+// Flash-Lite answers fastest and is usually less congested; plenty for reading one bill.
+export const cloudModelName = "gemini-3.5-flash-lite";
 
-// Used automatically if the main model is overloaded (HTTP 429/500/503) after a few retries.
-export const fallbackCloudModelName = "gemini-3.5-flash-lite";
+// Used automatically if the main model is overloaded (HTTP 429/500/503) or doesn't answer in time.
+export const fallbackCloudModelName = "gemini-3.8-flash";
+
+// Give up on a single cloud attempt after this long and move on (retry / fallback model).
+export const cloudAttemptTimeoutMs = 45000;
