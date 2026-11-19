@@ -263,6 +263,70 @@ async function runCloud(getModel, request, statusRef) {
   );
 }
 
+// ---------------------------------------------------------------- "Ask about this charge" (true hybrid)
+// PREFER_ON_DEVICE: Gemini Nano answers when available (fast, works offline); otherwise the SDK falls back to the
+// cloud automatically. Only redacted context is ever put in the prompt, so either path is safe.
+
+let askModel;
+
+function getAskModel() {
+  return (askModel ??= getGenerativeModel(ai, {
+    mode: InferenceMode.PREFER_ON_DEVICE,
+    inCloudParams: { model: cloudModelName, generationConfig: { temperature: 0.3, maxOutputTokens: 500 } },
+    onDeviceParams: { createOptions: textIO },
+  }));
+}
+
+/**
+ * Streams an answer. sinkRef receives OnChunk(text), OnStatus(message) and OnReset() (before a retry).
+ * Returns { text, source, model, sent } where sent is the prompt only if it went to the cloud.
+ */
+export async function askAboutBill(prompt, sinkRef) {
+  const model = getAskModel();
+  const delays = [1500, 4000];
+  const streamTimeoutMs = (cloudAttemptTimeoutMs ?? 45000) * 2;
+  let lastError;
+
+  for (let attempt = 0; attempt <= delays.length; attempt++) {
+    try {
+      return await withTimeout(
+        (async () => {
+          const result = await model.generateContentStream(prompt);
+          let text = "";
+          for await (const chunk of result.stream) {
+            const piece = typeof chunk.text === "function" ? chunk.text() : "";
+            if (piece) {
+              text += piece;
+              sinkRef?.invokeMethodAsync("OnChunk", piece);
+            }
+          }
+          const response = await result.response;
+          const source = String(response.inferenceSource ?? "UNKNOWN");
+          const inCloud = /CLOUD/i.test(source);
+          return {
+            text: text || response.text(),
+            source,
+            model: inCloud ? cloudModelName : "Gemini Nano",
+            sent: inCloud ? prompt : null,
+          };
+        })(),
+        streamTimeoutMs
+      );
+    } catch (err) {
+      lastError = err;
+      const transient = err instanceof TimeoutError || TRANSIENT.test(String(err?.message ?? err));
+      if (!transient || attempt === delays.length) break;
+      sinkRef?.invokeMethodAsync("OnReset");
+      sinkRef?.invokeMethodAsync("OnStatus", `Busy right now; retrying in ${Math.round(delays[attempt] / 1000)}s…`);
+      await sleep(delays[attempt]);
+    }
+  }
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    throw new Error("You're offline and this browser has no on-device model, so this can't be answered until you reconnect.");
+  }
+  throw new Error("Couldn't get an answer right now. Please try again. " + (lastError?.message ?? lastError));
+}
+
 // ---------------------------------------------------------------- exports for C#
 
 /** "available" | "downloadable" | "downloading" | "unavailable" | "unsupported" */

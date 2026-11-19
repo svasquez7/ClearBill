@@ -89,6 +89,17 @@ public sealed class HybridAiClient(IJSRuntime js) : IAsyncDisposable
             redactedBill, redactedEob, analysisJson, Today(), sink);
     }
 
+    /// <summary>
+    /// "Ask about this charge": PREFER_ON_DEVICE, streamed. The prompt must already be redacted, because the SDK
+    /// may fall back to the cloud when no on-device model is available.
+    /// </summary>
+    public async Task<AiResult> AskAboutBillAsync(string redactedPrompt, Action<string> onChunk, Action<string> onStatus, Action onReset)
+    {
+        var module = await Module;
+        using var sink = DotNetObjectReference.Create(new AskSink(onChunk, onStatus, onReset));
+        return await module.InvokeAsync<AiResult>("askAboutBill", TimeSpan.FromMinutes(5), redactedPrompt, sink);
+    }
+
     private static string Today() => DateTime.Now.ToString("MMMM d, yyyy");
 
     public async ValueTask DisposeAsync()
@@ -107,6 +118,13 @@ public sealed class ProgressSink(Action<double> onProgress)
 {
     [JSInvokable]
     public void OnProgress(double fraction) => onProgress(fraction);
+}
+
+public sealed class AskSink(Action<string> onChunk, Action<string> onStatus, Action onReset)
+{
+    [JSInvokable] public void OnChunk(string text) => onChunk(text);
+    [JSInvokable] public void OnStatus(string message) => onStatus(message);
+    [JSInvokable] public void OnReset() => onReset();
 }
 
 public sealed class StatusSink(Action<string>? onStatus)

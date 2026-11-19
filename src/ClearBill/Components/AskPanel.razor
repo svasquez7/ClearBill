@@ -1,0 +1,232 @@
+@inject HybridAiClient Ai
+@inject RedactionService Redactor
+
+@* "Ask about this charge": the one feature that uses PREFER_ON_DEVICE. Gemini Nano answers when it's available
+   (fast, works offline); otherwise the SDK falls back to the cloud. The prompt is always built from redacted text,
+   and the user's question is redacted too, so the fallback can't leak personal details. *@
+
+<section class="card ask">
+    <div class="row-between">
+        <h2>Ask about a charge</h2>
+        <span class="badge badge-hybrid" title="Firebase AI Logic InferenceMode.PREFER_ON_DEVICE">⇄ Hybrid · on-device first, cloud fallback</span>
+    </div>
+    <p class="hint">
+        @if (OnDeviceReady)
+        {
+            <span>Answers are written by Gemini Nano on this device, so they work even offline.</span>
+        }
+        else
+        {
+            <span>No on-device model in this browser, so answers come from the cloud using redacted text only.</span>
+        }
+        Anything personal you type is hidden before it's used.
+    </p>
+
+    <div class="ask-target">
+        <label for="ask-about">About</label>
+        <select id="ask-about" @bind="selectedIndex" disabled="@busy">
+            <option value="-1">The whole bill</option>
+            @for (var i = 0; i < Analysis.LineItems.Count; i++)
+            {
+                var line = Analysis.LineItems[i];
+                <option value="@i">@line.Code · @line.Description (@line.Amount)</option>
+            }
+        </select>
+    </div>
+
+    <div class="chips">
+        @foreach (var suggestion in Suggestions)
+        {
+            <button class="chip" @onclick="() => Ask(suggestion)" disabled="@busy">@suggestion</button>
+        }
+    </div>
+
+    @if (turns.Count > 0)
+    {
+        <div class="thread" aria-live="polite">
+            @foreach (var turn in turns)
+            {
+                <div class="turn">
+                    <div class="q">
+                        <span class="q-about">@turn.About</span>
+                        @turn.Question
+                    </div>
+                    <div class="a @(turn.Error is not null ? "a-error" : "")">
+                        @if (turn.Error is not null)
+                        {
+                            <span>@turn.Error</span>
+                        }
+                        else if (turn.Pending && string.IsNullOrEmpty(turn.Answer))
+                        {
+                            <span class="typing">
+                                <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                                @(turn.Status ?? (OnDeviceReady ? "Answering on this device…" : "Answering in the cloud with redacted text…"))
+                            </span>
+                        }
+                        else
+                        {
+                            <div class="a-text">@Redactor.Restore(Redaction, turn.Answer)@(turn.Pending ? "▍" : "")</div>
+                        }
+                        @if (!turn.Pending && turn.Source is not null)
+                        {
+                            <div class="a-foot">
+                                <SourceBadge Source="@turn.Source" Model="@turn.Model" Sent="@turn.Sent" SentTitle="Question sent to the cloud" />
+                                @if (turn.Seconds is double s) { <span class="a-time">@s.ToString("0.0")s</span> }
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    }
+
+    <div class="ask-input">
+        <input @ref="inputRef" @bind="question" @bind:event="oninput" @onkeydown="OnKey" disabled="@busy"
+               placeholder="@(selectedIndex >= 0 ? "Ask anything about this charge…" : "Ask anything about this bill…")" />
+        <button class="btn btn-primary" @onclick="() => Ask(question)" disabled="@(busy || string.IsNullOrWhiteSpace(question))">Ask</button>
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public BillAnalysis Analysis { get; set; } = default!;
+    [Parameter, EditorRequired] public RedactionResult Redaction { get; set; } = default!;
+    [Parameter] public bool OnDeviceReady { get; set; }
+
+    private sealed class Turn
+    {
+        public required string Question { get; init; }
+        public required string RedactedQuestion { get; init; }
+        public required string About { get; init; }
+        public string Answer { get; set; } = "";
+        public bool Pending { get; set; } = true;
+        public string? Status { get; set; }
+        public string? Error { get; set; }
+        public string? Source { get; set; }
+        public string? Model { get; set; }
+        public string? Sent { get; set; }
+        public double? Seconds { get; set; }
+    }
+
+    private readonly List<Turn> turns = [];
+    private int selectedIndex = -1;
+    private string question = "";
+    private bool busy;
+    private ElementReference inputRef;
+
+    private LineItem? Selected =>
+        selectedIndex >= 0 && selectedIndex < Analysis.LineItems.Count ? Analysis.LineItems[selectedIndex] : null;
+
+    private static readonly string[] BillSuggestions =
+        { "What do I actually owe?", "What's the biggest problem on this bill?", "How do I dispute a charge?" };
+
+    private static readonly string[] ChargeSuggestions =
+        { "What is this charge?", "Is this amount typical?", "Could this be billed incorrectly?", "What should I ask the billing office?" };
+
+    private string[] Suggestions => Selected is null ? BillSuggestions : ChargeSuggestions;
+
+    /// <summary>Called by the line-by-line table's "Ask" buttons.</summary>
+    public async Task AskAbout(LineItem line)
+    {
+        selectedIndex = Analysis.LineItems.IndexOf(line);
+        StateHasChanged();
+        await Task.Yield();
+        await inputRef.FocusAsync(); // also scrolls the panel into view
+    }
+
+    private async Task OnKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !busy) await Ask(question);
+    }
+
+    private async Task Ask(string text)
+    {
+        text = text.Trim();
+        if (busy || text.Length == 0) return;
+
+        var redactedQuestion = Redactor.RedactFreeText(Redaction, text);
+        var turn = new Turn
+        {
+            Question = text,
+            RedactedQuestion = redactedQuestion,
+            About = Selected is { } l ? $"{l.Code} · {l.Description}" : "Whole bill",
+        };
+        var prompt = BuildPrompt(redactedQuestion);
+        turns.Add(turn);
+        question = "";
+        busy = true;
+        var started = DateTime.UtcNow;
+
+        try
+        {
+            var result = await Ai.AskAboutBillAsync(prompt,
+                onChunk: chunk => { turn.Answer += chunk; turn.Status = null; _ = InvokeAsync(StateHasChanged); },
+                onStatus: message => { turn.Status = message; _ = InvokeAsync(StateHasChanged); },
+                onReset: () => { turn.Answer = ""; });
+            turn.Answer = result.Text;
+            turn.Source = result.Source;
+            turn.Model = result.Model;
+            turn.Sent = result.Sent;
+            turn.Seconds = (DateTime.UtcNow - started).TotalSeconds;
+        }
+        catch (JSException ex)
+        {
+            turn.Error = ex.Message;
+        }
+        finally
+        {
+            turn.Pending = false;
+            busy = false;
+        }
+    }
+
+    /// <summary>Builds the prompt from redacted data only (analysis fields keep the [TOKEN] placeholders).</summary>
+    private string BuildPrompt(string redactedQuestion)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("You are ClearBill, helping a patient understand their US medical bill.");
+        sb.AppendLine("Personal details were replaced with tokens like [PERSON_1] or [ID_2]. Keep tokens exactly as written and never guess what they stand for.");
+        sb.AppendLine("Answer in plain English in 2 to 5 short sentences. Be specific to this bill. If you are not sure, say what to ask the billing office or insurer. Do not invent prices, laws or policies.");
+        sb.AppendLine();
+        sb.AppendLine("Bill summary: " + Clip(Analysis.Summary, 600));
+
+        if (Selected is { } line)
+        {
+            sb.AppendLine($"Charge in question: {line.Date} · code {line.Code} · {line.Description} · {line.Amount}. {Clip(line.PlainEnglish, 300)}");
+        }
+        else
+        {
+            sb.AppendLine("Charges:");
+            foreach (var l in Analysis.LineItems.Take(25))
+                sb.AppendLine($"- {l.Date} {l.Code} {l.Description} {l.Amount}");
+        }
+
+        var issues = Analysis.Issues
+            .OrderByDescending(i => Selected is { } s && (i.Title + i.Detail).Contains(s.Code, StringComparison.OrdinalIgnoreCase))
+            .Take(4)
+            .ToList();
+        if (issues.Count > 0)
+        {
+            sb.AppendLine("Problems already found on this bill:");
+            foreach (var i in issues)
+                sb.AppendLine($"- {i.Title}: {Clip(i.Detail, 280)}");
+        }
+
+        var history = turns.Where(t => !t.Pending && t.Error is null).TakeLast(2).ToList();
+        if (history.Count > 0)
+        {
+            sb.AppendLine("Earlier in this conversation:");
+            foreach (var t in history)
+            {
+                sb.AppendLine("Q: " + t.RedactedQuestion);
+                sb.AppendLine("A: " + Clip(t.Answer, 400));
+            }
+        }
+
+        sb.AppendLine();
+        sb.AppendLine("Question: " + redactedQuestion);
+        return sb.ToString();
+    }
+
+    private static string Clip(string? text, int max) =>
+        string.IsNullOrEmpty(text) ? "" : text.Length <= max ? text : text[..max] + "…";
+}

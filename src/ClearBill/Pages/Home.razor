@@ -206,11 +206,11 @@
 
         <h3>Line by line</h3>
         <table class="lines">
-            <thead><tr><th>Date</th><th>Code</th><th>Charge</th><th>Amount</th><th>In plain English</th></tr></thead>
+            <thead><tr><th>Date</th><th>Code</th><th>Charge</th><th>Amount</th><th>In plain English</th><th></th></tr></thead>
             <tbody>
                 @foreach (var line in analysis.LineItems)
                 {
-                    <tr><td>@line.Date</td><td><code>@line.Code</code></td><td>@line.Description</td><td class="num">@line.Amount</td><td>@R(line.PlainEnglish)</td></tr>
+                    <tr><td>@line.Date</td><td><code>@line.Code</code></td><td>@line.Description</td><td class="num">@line.Amount</td><td>@R(line.PlainEnglish)</td><td><button class="btn btn-ask" title="Ask a question about this charge" @onclick="() => AskAbout(line)">Ask</button></td></tr>
                 }
             </tbody>
         </table>
@@ -221,6 +221,8 @@
             <ul>@foreach (var q in analysis.QuestionsToAsk) { <li>@R(q)</li> }</ul>
         }
     </section>
+
+    <AskPanel @ref="askPanel" Analysis="analysis" Redaction="redaction" OnDeviceReady="OnDeviceReady" />
 
     <section class="card">
         <div class="row-between">
@@ -266,6 +268,9 @@
     private BillAnalysis? analysis;
     private string? analysisJson, analysisSource, analysisModel, analysisSent, letter, letterSource, letterModel, letterSent;
     private int fileInputKey;
+    private AskPanel? askPanel;
+
+    private Task AskAbout(LineItem line) => askPanel?.AskAbout(line) ?? Task.CompletedTask;
 
     private bool OnDeviceReady => availability == "available";
     private const string FirstRunHint = "The first on-device run can take a few minutes while Chrome finishes setting up Gemini Nano.";

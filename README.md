@@ -13,8 +13,10 @@ It uses **Firebase AI Logic hybrid inference** so the on-device model acts as a 
 | Explain each charge, find overbilling, list questions | Gemini in the cloud | `ONLY_IN_CLOUD` | Needs a large model, but only sees `[PERSON_1]`-style tokens |
 | Draft a dispute letter | Gemini in the cloud | `ONLY_IN_CLOUD` | Same: redacted input only |
 | Put your real details back into the results | Browser (C#) | – | The token map never leaves the device |
+| **Ask about a charge** (chat) | Gemini Nano if available, otherwise Gemini in the cloud | `PREFER_ON_DEVICE` | Fast, works offline on-device; the SDK falls back to the cloud automatically. Prompts are built from redacted data and the question itself is redacted, so the fallback is safe |
 
 Every result shows a badge with the SDK's `inferenceSource` (`ON_DEVICE` / `IN_CLOUD`), so you can see where each step ran.
+Click a cloud badge to see the **exact text that was sent**. ClearBill uses three of the four inference modes, each for a reason.
 
 ## Where Firebase AI Logic is called
 

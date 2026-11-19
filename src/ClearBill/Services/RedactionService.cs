@@ -115,6 +115,32 @@ public sealed partial class RedactionService(HybridAiClient ai)
         Apply(result);
     }
 
+    /// <summary>
+    /// Redacts free text the user types (e.g. a question): known details become their existing tokens, and anything
+    /// the patterns catch that we haven't seen becomes [REDACTED]. Used before a prompt that might reach the cloud.
+    /// </summary>
+    public string RedactFreeText(RedactionResult result, string text)
+    {
+        var replacements = result.Hits
+            .SelectMany(h => h.Aliases.Prepend(h.Value).Select(v => (Value: v, h.Token)))
+            .OrderByDescending(r => r.Value.Length);
+        foreach (var (value, token) in replacements)
+        {
+            var regex = new Regex($"(?<![A-Za-z0-9]){Regex.Escape(value)}(?![A-Za-z0-9])", RegexOptions.IgnoreCase);
+            text = regex.Replace(text, token);
+        }
+        foreach (var (_, pattern, group) in Patterns)
+        {
+            text = pattern.Replace(text, m =>
+            {
+                var g = m.Groups[group];
+                if (result.Allowed.Contains(g.Value.Trim()) || TokenRegex().IsMatch(g.Value)) return m.Value;
+                return m.Value[..(g.Index - m.Index)] + "[REDACTED]" + m.Value[(g.Index - m.Index + g.Length)..];
+            });
+        }
+        return text;
+    }
+
     /// <summary>Puts the real values back. Runs locally on text that came back from the cloud.</summary>
     public string Restore(RedactionResult? result, string? text)
     {
